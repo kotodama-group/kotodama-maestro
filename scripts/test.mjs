@@ -74,6 +74,7 @@ const JOBS = [
     'chat-context',
     'installer',
     'updater',
+    'update-feedback',
     'environment',
     'kiro',
     'codex',

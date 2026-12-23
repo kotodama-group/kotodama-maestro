@@ -9,6 +9,7 @@
  */
 
 import { EventEmitter } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { apply } from '../index.js';
 import { createPermissionSyncLink, inspectBotPermissions } from '../channels/feishu/bind/session.js';
@@ -39,6 +40,7 @@ import {
 } from './daemon.js';
 import { createGatewayHostServices } from './services.js';
 import { ReloadSupervisor, runPreFlightCheck, STABLE_UPTIME_MS } from './supervisor.js';
+import { VERIFY_OK } from './verification.js';
 import {
   createUpdateStateStore,
   readLegacyDailyUpdateCheckDate,
@@ -51,6 +53,7 @@ import {
   peekPendingUpdateCard,
   performUpdate,
   readPendingPackageUpdate,
+  resolveLocalVersionInfo,
   ROOT_DIR,
   savePendingUpdateCard,
   triggerGatewayReload,
@@ -75,6 +78,26 @@ function msUntilNextDailyHour(targetHour = DAILY_UPDATE_NOTIFY_HOUR, now = new D
     next.setDate(next.getDate() + 1);
   }
   return Math.max(1_000, next.getTime() - now.getTime());
+}
+
+async function deliverUpdateResult(channel, target, card) {
+  if (target.messageId) {
+    try {
+      await channel.updateCard(target.messageId, card);
+      return;
+    } catch (error) {
+      if (!target.chatId) throw error;
+    }
+  }
+  await channel.send(target.chatId, { card });
+}
+
+function updateFailureMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  if (message.includes('SHA-256')) return '更新包 SHA-256 校验失败，已取消安装。';
+  if (/预检|--verify|更新包缺少/.test(message)) return '更新包预检失败，已取消安装。';
+  if (/下载|fetch failed|检查更新失败|timed out/i.test(message)) return '无法获取更新包，请检查网络连接。';
+  return '未能完成更新，详情请查看网关日志。';
 }
 
 /**
@@ -369,6 +392,78 @@ export class GatewayServer {
     }
   }
 
+  private async postUpdateCard(pending, local: Awaited<ReturnType<typeof resolveLocalVersionInfo>>) {
+    const completedScope = typeof pending.chatId === 'string' && pending.chatId.startsWith('oc_')
+      ? { conversationKey: pending.chatId }
+      : {};
+    if (local.buildId !== pending.toBuildId || (pending.toSha256 && local.sha256 !== pending.toSha256)) {
+      const rolledBack = local.buildId === pending.fromBuildId && local.buildId !== pending.toBuildId;
+      return updateCard({
+        hasUpdate: true,
+        failure: rolledBack ? '更新已回滚' : '更新未生效',
+        currentBuildId: local.buildId,
+        latestBuildId: pending.toBuildId,
+        installMode: local.installMode,
+        autoUpdate: this.config?.autoUpdate === true,
+        scope: completedScope,
+        note: rolledBack ? '网关已恢复到原版本。可查看启动日志后重试。' : '正在运行的版本或安装包与目标不一致，请重新检查更新。',
+        noteTone: 'error',
+      });
+    }
+    if (pending.autoTriggered && pending.checkDate === formatLocalDateKey()) {
+      this.lastDailyCheckDate = pending.checkDate;
+      await this.updateState.save({ lastDailyUpdateCheckDate: pending.checkDate }).catch((error) => {
+        this.log.warn('无法记录自动更新检查结果', { error });
+      });
+    }
+    const openApi = this.ctx?.openApi ?? this.ctx?.commands?.groups?.openApi;
+    const permissions = await inspectBotPermissions({
+      openApi,
+      config: this.config,
+    }).catch(() => undefined);
+    let permUrl: string | undefined;
+    const hasMissingDefaultPerms =
+      permissions?.inspected === true && permissions.allDefaultGranted === false;
+    if (hasMissingDefaultPerms) {
+      try {
+        const syncLink = await createPermissionSyncLink({
+          config: this.config,
+          log: this.log,
+          onPersist: async (patch) => {
+            await this.updateConfig(patch);
+            void openApi?.syncBotCustomMenu?.({ force: true }).catch(() => {});
+            void this.ctx?.commands?.syncPanel?.({}).catch(() => {});
+          },
+        });
+        permUrl = syncLink?.url;
+      } catch {}
+    }
+    const baseNote = pending.autoTriggered ? '自动更新已完成，网关已恢复运行。' : '更新已完成，网关已恢复运行。';
+    return updateCard({
+      installMode: local.installMode,
+      hasUpdate: false,
+      completed: true,
+      currentVersion: local.version,
+      currentBuildId: local.buildId,
+      latestVersion: local.version,
+      latestBuildId: local.buildId,
+      notes: pending.notes || local.notes,
+      autoUpdate: this.config?.autoUpdate === true,
+      scope: completedScope,
+      ...(hasMissingDefaultPerms
+        ? {
+            showPermissions: true,
+            permissions,
+            ...(permUrl ? { permUrl } : {}),
+          }
+        : {}),
+      note: hasMissingDefaultPerms
+        ? `${baseNote} · 检测到当前机器人有 ${permissions.defaultMissingScopes.length} 项新功能权限待开通，点击下方按钮一键确认后即可自动创建单聊自定义菜单`
+        : baseNote,
+      noteTone: 'success',
+    });
+  }
+
   /**
    * After startup, flush any pending `/update` card from before the restart and send a
    * one-time welcome card to the bound owner on first bind.
@@ -380,86 +475,29 @@ export class GatewayServer {
     if (pending?.messageId || pending?.chatId) {
       const ch = await channelFor(this.ctx?.connection, 15_000);
       if (ch) {
-        const local = getLocalVersionInfo();
-        const completedScope =
-          typeof pending.chatId === 'string' && pending.chatId.startsWith('oc_')
-            ? { conversationKey: pending.chatId }
-            : {};
-        const openApi = this.ctx?.openApi ?? this.ctx?.commands?.groups?.openApi;
-        const permissions = await inspectBotPermissions({
-          openApi,
-          config: this.config,
-        }).catch(() => undefined);
-        let permUrl: string | undefined;
-        const hasMissingDefaultPerms =
-          permissions?.inspected === true && permissions.allDefaultGranted === false;
-        if (hasMissingDefaultPerms) {
-          try {
-            const syncLink = await createPermissionSyncLink({
-              config: this.config,
-              log: this.log,
-              onPersist: async (patch) => {
-                await this.updateConfig(patch);
-                void openApi?.syncBotCustomMenu?.({ force: true }).catch(() => {});
-                void this.ctx?.commands?.syncPanel?.({}).catch(() => {});
-              },
-            });
-            permUrl = syncLink?.url;
-          } catch {}
+        // The supervisor can still roll back a worker that fails during its first few seconds.
+        const deadline = Date.now() + STABLE_UPTIME_MS + 5_000;
+        while (readPendingPackageUpdate(ROOT_DIR) && !this.shuttingDown && Date.now() < deadline) {
+          await delay(200);
         }
-        const baseNote = pending.autoTriggered
-          ? `检测到新版本，已为您自动更新至 v${local.buildId}（多引擎与 / 技能菜单已同步）`
-          : `已成功更新至 v${local.buildId}（多引擎与 / 技能菜单已同步）`;
-        const completedCard = updateCard({
-          hasUpdate: false,
-          completed: true,
-          currentVersion: local.version,
-          currentBuildId: local.buildId,
-          latestVersion: local.version,
-          latestBuildId: local.buildId,
-          notes: pending.notes || local.notes,
-          autoUpdate: this.config?.autoUpdate === true,
-          scope: completedScope,
-          ...(hasMissingDefaultPerms
-            ? {
-                showPermissions: true,
-                permissions,
-                ...(permUrl ? { permUrl } : {}),
-              }
-            : {}),
-          note: hasMissingDefaultPerms
-            ? `${baseNote} · 检测到当前机器人有 ${permissions.defaultMissingScopes.length} 项新功能权限待开通，点击下方按钮一键确认后即可自动创建单聊自定义菜单`
-            : baseNote,
-          noteTone: 'success',
-        });
-        let delivered = false;
-        try {
-          if (pending.messageId) {
-            try {
-              await ch.updateCard(pending.messageId, completedCard);
-              delivered = true;
-            } catch (updateErr) {
-              if (pending.chatId) {
-                await ch.send(pending.chatId, { card: completedCard });
-                delivered = true;
-              } else {
-                throw updateErr;
-              }
-            }
-          } else if (pending.chatId) {
-            await ch.send(pending.chatId, { card: completedCard });
-            delivered = true;
-          }
-          if (delivered) {
+        if (this.shuttingDown) return;
+        if (readPendingPackageUpdate(ROOT_DIR)) {
+          this.log.warn('更新启动确认仍未完成，保留待回写卡片');
+        } else {
+          try {
+            const local = await resolveLocalVersionInfo();
+            const card = await this.postUpdateCard(pending, local);
+            await deliverUpdateResult(ch, pending, card);
             await clearPendingUpdateCard(this.stateDir);
-            this.log.info('已回写飞书热更新完成卡片', {
+            this.log.info('已回写飞书热更新结果卡片', {
               messageId: pending.messageId || '(new-card)',
               chatId: pending.chatId,
               buildId: local.buildId,
+              target: pending.toBuildId,
             });
+          } catch (err) {
+            this.log.warn('回写飞书热更新结果卡片失败', { error: String(err?.message ?? err) });
           }
-        } catch (err) {
-          this.log.warn('回写飞书热更新完成卡片失败', { error: String(err?.message ?? err) });
         }
       }
     }
@@ -634,11 +672,10 @@ export class GatewayServer {
     if (autoUpdateOn && !options.forceCheck && this.activeWork().busy) {
       return { checked: false, busy: true };
     }
-    const markCheckedToday = async (extraPatch: Record<string, any> = {}) => {
+    const markCheckedToday = async () => {
       this.lastDailyCheckDate = todayKey;
       schedulerState = { lastDailyUpdateCheckDate: todayKey };
       await this.updateState.save(schedulerState);
-      if (Object.keys(extraPatch).length > 0) await this.updateConfig(extraPatch);
     };
 
     const check: Record<string, any> = await checkForUpdate({
@@ -726,46 +763,52 @@ export class GatewayServer {
       targetId: targetId || '(none)',
     });
     let notifyMessageId;
+    const channel = targetId && !alreadyAutoNotified ? await channelFor(this.ctx?.connection, 10_000) : undefined;
     let notified = false;
-    let notifyFailed = false;
-    if (targetId && !alreadyAutoNotified) {
-      const ch = await channelFor(this.ctx?.connection, 10_000);
-      if (ch) {
-        const prevNotified = this.lastNotifiedBuildId;
-        const prevDate = this.lastDailyCheckDate;
-        const prevSchedulerState = schedulerState;
-        try {
-          this.lastNotifiedBuildId = check.latestBuildId;
-          await markCheckedToday({ notifiedUpdateBuildId: check.latestBuildId });
-          const sent = await ch.send(targetId, {
-            card: updateCard({
-              ...check,
-              restarting: true,
-              autoUpdate: true,
-              note: `检测到新版本 v${check.latestBuildId}（已开启自动更新），正在为您后台下载并平滑升级…`,
-              noteTone: 'info',
-            }),
-          });
-          notifyMessageId = sent?.messageId;
-          notified = true;
-        } catch (err) {
-          notifyFailed = true;
-          this.lastNotifiedBuildId = prevNotified;
-          this.lastDailyCheckDate = prevDate;
-          schedulerState = prevSchedulerState;
-          await Promise.all([
-            this.updateConfig({ notifiedUpdateBuildId: prevNotified }),
-            this.updateState.save(prevSchedulerState),
-          ]).catch(() => {});
-          this.log.warn('发送自动更新预通知卡片失败', { error: err });
-        }
+    if (channel) {
+      try {
+        const sent = await channel.send(targetId, {
+          card: updateCard({
+            ...check,
+            installing: true,
+            restarting: true,
+            autoUpdate: true,
+            note: '已开启自动更新，安装完成后会在这里显示结果。',
+            noteTone: 'info',
+          }),
+        });
+        notifyMessageId = sent?.messageId;
+        notified = true;
+        // Deduplicate notices across restarts without suppressing another idle attempt on failure.
+        this.lastNotifiedBuildId = check.latestBuildId;
+        await this.updateConfig({ notifiedUpdateBuildId: check.latestBuildId });
+      } catch (err) {
+        this.log.warn('发送或记录自动更新预通知失败', { error: err });
       }
     }
 
-    const outcome = await performUpdate({
-      releaseBaseUrl: this.config?.releaseBaseUrl,
-      stateDir: this.stateDir,
-    });
+    const finishNotice = async (card) => {
+      if (!channel || !notified) return;
+      await deliverUpdateResult(channel, { messageId: notifyMessageId, chatId: targetId }, card)
+        .catch((error) => this.log.warn('回写自动更新结果失败', { error }));
+    };
+    let outcome;
+    try {
+      outcome = await performUpdate({
+        releaseBaseUrl: this.config?.releaseBaseUrl,
+        stateDir: this.stateDir,
+        fetchImpl: options.fetchImpl,
+      });
+    } catch (error) {
+      await finishNotice(updateCard({
+        ...check,
+        autoUpdate: true,
+        failure: '自动更新失败',
+        note: `${updateFailureMessage(error)}可手动重试，网关也会在更新时段空闲时再试。`,
+        noteTone: 'error',
+      }));
+      throw error;
+    }
     if (outcome.updated) {
       if (notifyMessageId || targetId) {
         await savePendingUpdateCard(this.stateDir, {
@@ -773,6 +816,8 @@ export class GatewayServer {
           chatId: targetId,
           fromBuildId: outcome.fromBuildId,
           toBuildId: outcome.toBuildId,
+          toSha256: outcome.toSha256,
+          checkDate: todayKey,
           notes: outcome.notes,
           autoTriggered: true,
         }).catch((error) => {
@@ -780,16 +825,21 @@ export class GatewayServer {
         });
       }
       this.lastNotifiedBuildId = outcome.toBuildId;
-      await markCheckedToday({ notifiedUpdateBuildId: outcome.toBuildId }).catch((error) => {
-        this.log.warn('无法记录自动更新检查结果', { error: String(error?.message ?? error) });
-      });
       this.log.info('后台自动更新下载完成，正在触发平滑热切换...', {
         toBuildId: outcome.toBuildId,
       });
       triggerGatewayReload();
       return { checked: true, hasUpdate: true, notified, updated: true };
     }
-    if (!notifyFailed) await markCheckedToday();
+    await finishNotice(updateCard({
+      installMode: outcome.mode,
+      currentBuildId: outcome.fromBuildId,
+      latestBuildId: outcome.toBuildId,
+      autoUpdate: true,
+      note: '复查后没有需要安装的更新。',
+      noteTone: 'info',
+    }));
+    await markCheckedToday();
     return { checked: true, hasUpdate: true, notified, updated: false };
   }
 
@@ -1106,7 +1156,7 @@ export async function startGatewayCli(argv = process.argv.slice(2)) {
       console.error(`[HMR-VERIFY] FAILED at stage "${res.stage}":\n${res.error}`);
       process.exit(1);
     }
-    console.log('[HMR-VERIFY] OK');
+    await new Promise<void>((resolve) => process.stdout.write(VERIFY_OK + '\n', () => resolve()));
     process.exit(0);
   }
 

@@ -17,7 +17,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SIDE_QUESTION_METHOD = '_session/side_question';
 
@@ -25,13 +25,6 @@ const require = createRequire(import.meta.url);
 const adapterEntry = require.resolve('@agentclientprotocol/claude-agent-acp/dist/index.js');
 const adapterDist = dirname(adapterEntry);
 const adapterRequire = createRequire(adapterEntry);
-// The pinned adapter ignores advisor receipts but counts their calls at end_turn.
-// Apply the compatibility hook only to this subprocess and this exact adapter module.
-if (adapterRequire('../package.json').version === '0.94.0') {
-  register(new URL('./advisor-result-loader.js', import.meta.url), {
-    data: pathToFileURL(join(adapterDist, 'acp-agent.js')).href,
-  });
-}
 const load = (path: string) => import(pathToFileURL(path).href);
 
 async function serveWithSideQuestions(): Promise<boolean> {
@@ -108,8 +101,15 @@ async function serveWithSideQuestions(): Promise<boolean> {
   return true;
 }
 
-if (process.argv.includes('--version') || process.argv.includes('-v') || process.argv.includes('--cli')) {
-  await load(adapterEntry);
-} else if (!(await serveWithSideQuestions())) {
-  await load(adapterEntry);
+// The full gateway preflight imports every module with closed stdin. Only a direct
+// invocation may register the adapter loader, serve ACP and exit on EOF.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // The pinned adapter ignores advisor receipts but counts their calls at end_turn.
+  if (adapterRequire('../package.json').version === '0.94.0') {
+    register(new URL('./advisor-result-loader.js', import.meta.url), {
+      data: pathToFileURL(join(adapterDist, 'acp-agent.js')).href,
+    });
+  }
+  const cli = process.argv.some((arg) => ['--version', '-v', '--cli'].includes(arg));
+  if (cli || !(await serveWithSideQuestions())) await load(adapterEntry);
 }

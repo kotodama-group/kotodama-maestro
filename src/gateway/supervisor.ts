@@ -43,6 +43,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { confirmPendingPackageUpdate, getLocalVersionInfo, readPendingPackageUpdate, rollbackPendingPackageUpdate } from './updater.js';
+import { verificationCompleted } from './verification.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(HERE, '../..');
@@ -347,8 +348,10 @@ function runVerifySubprocess(entryPath: string, cwd = PROJECT_ROOT): Promise<{ o
         env: { ...process.env, NODE_ENV: 'test' },
         windowsHide: true,
       });
+      let stdout = '';
       let output = '';
       child.stdout?.on('data', (d) => {
+        stdout += String(d);
         output += String(d);
       });
       child.stderr?.on('data', (d) => {
@@ -361,7 +364,9 @@ function runVerifySubprocess(entryPath: string, cwd = PROJECT_ROOT): Promise<{ o
       timer.unref?.();
       child.on('close', (code) => {
         clearTimeout(timer);
-        resolveRun({ ok: code === 0, output: output.trim() });
+        const incomplete = code === 0 && !verificationCompleted(stdout);
+        if (incomplete) output += '\n预检进程提前退出，未收到完成标记。';
+        resolveRun({ ok: code === 0 && !incomplete, output: output.trim() });
       });
       child.on('error', (err) => {
         clearTimeout(timer);
