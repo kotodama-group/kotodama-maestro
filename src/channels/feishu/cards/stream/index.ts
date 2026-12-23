@@ -462,11 +462,7 @@ export function modelTailElements(state: any = {}) {
   const effortLabel = resolveTailEffortLabel(model, state.reasoningEffort);
   const line = [
     label ? escapeMarkdown(label) : '',
-    effortLabel
-      ? isMobile
-        ? escapeMarkdown(effortLabel)
-        : `思考: ${escapeMarkdown(effortLabel)}`
-      : '',
+    effortLabel ? `思考: ${escapeMarkdown(effortLabel)}` : '',
     meta,
   ]
     .filter(Boolean)
@@ -650,6 +646,10 @@ function formatElapsedEnglish(ms) {
 function finishElements(state) {
   const outcome = outcomeElements(state);
   const tail = Array.isArray(state.tail) ? state.tail : [];
+  if (state.outcome === 'error' && state.recovery?.errorCode === 'modelProviderNotConfigured') {
+    // Resume failed before this turn could consume any context.
+    return [...outcome, ...tail.filter((item) => item?.element_id !== MODEL_TAIL_ELEMENT_ID)];
+  }
   const modelIndex = tail.findIndex((element) => element?.element_id === MODEL_TAIL_ELEMENT_ID);
   if (state.outcome !== 'success' || outcome.length !== 1) {
     return [...outcome, ...tail];
@@ -755,17 +755,9 @@ export function terminalFooterElement(state) {
   return finishElements(state).find((element) => element?.element_id === 'finish_bar');
 }
 
-/**
- * The card as it is created: the status bar, and nothing else.
- *
- * This is the whole placeholder. A card that also carried a collapsed process panel and an empty
- * answer area would open with two blank boxes, which is what a reader notices immediately — and the
- * empty markdown would have to be padded with a space, because CardKit rejects empty content.
- *
- * Everything else is **inserted when it first has something to say** (`insertElements`), so the card
- * grows into its final shape instead of starting there.
- */
+/** Mount the process fold, pin and status controls together from the start. */
 export function initialCard(state) {
+  const header = reasoningPanelForState(state);
   return {
     schema: '2.0',
     config: {
@@ -779,6 +771,7 @@ export function initialCard(state) {
     // the inset does not jump when the card is finalized.
     body: {
       elements: [
+        ...(header ? [header] : []),
         progressElement(state.statusText, {
           scope: state.scope,
           spinnerKey: state.spinnerKey,
@@ -865,14 +858,7 @@ export function streamingCard(state) {
   };
 }
 
-/**
- * Whether the process panel has anything worth showing.
- *
- * A bare elapsed time is **not** content. The workspace over 「整轮 0s」 is the single most
- * obvious "this card is not ready" tell, and it is what a placeholder built from the summary alone
- * produces. The panel appears when there is a timeline to read, or sections to read — otherwise it
- * stays absent and the status bar carries the turn on its own.
- */
+/** A conversation always has a process fold, even without tool calls. */
 export function hasPanelContent(state) {
   return Boolean(reasoningPanelForState(state));
 }

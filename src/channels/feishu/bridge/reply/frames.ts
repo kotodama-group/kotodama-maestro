@@ -591,6 +591,7 @@ export const replyFrameMethods = {
   toolStarted(this: any, conversationKey, { name, args, callId }: any) {
     const state = this.active.get(conversationKey);
     if (!state || state.finished) return;
+    markLatency(state, 'firstToolAt');
     if (state.cotCardOpenTimer) {
       clearTimeout(state.cotCardOpenTimer);
       state.cotCardOpenTimer = undefined;
@@ -757,8 +758,22 @@ export const replyFrameMethods = {
     dirty(this, state);
   },
 
-  /** A model attempt that failed and is being retried, so a pause has an explanation. */
+  /** Adapter progress, even before the first content event. */
+  notePhase(this: any, conversationKey, phase) {
+    const state = this.active.get(conversationKey);
+    if (!state || state.finished) return;
+    state.phase = phase;
+    state.lastProgressAt = Date.now();
+    if (phase === 'creating' || phase === 'restoring' || phase === 'preparing') {
+      state.setupPhase = phase;
+      markLatency(state, 'setupAt', state.lastProgressAt);
+    }
+    if (phase === 'waiting') markLatency(state, 'adapterReadyAt', state.lastProgressAt);
+    dirty(this, state);
+  },
+
   noteRetry(this: any, conversationKey, reason) {
+    this.notePhase(conversationKey, 'retrying');
     const state = this.active.get(conversationKey);
     if (!state || state.finished) return;
     const text = String(reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 90);
@@ -781,32 +796,21 @@ export const replyFrameMethods = {
   },
 
   /**
-   * Follow an in-flight model lookup, and remember where it landed.
-   *
-   * **The lookup is slower than a short turn.** It reads the session's model selection and then has the
-   * vendor's icon *uploaded* to Feishu — a network call whose result is cached per name, which is why
-   * the tail lost its model only sometimes and mostly on the first turn after a reload. Setting the
-   * state from a `.then` could therefore arrive after the card had already been finished, where a
-   * finished card drops it by design.
-   *
-   * So the promise is kept on the state and `finish` waits for it, bounded — and what it resolves to is
-   * remembered per conversation, so every later card starts with it and never waits again.
-   *
-   * **This is the only way a model reaches a card.** A synchronous `setModel(key, model)` sat beside it
-   * and had three callers, all of them in the test suite: production never used it, which is why the
-   * audit's widened `1g` reported it. Setting the model without going through the promise is exactly the
-   * race this method exists to close.
+   * Track the latest selection for this turn. The terminal card waits only for metadata.
+   * The cache shares the selection object so a later icon is available to subsequent cards.
    *
    * @param {string} conversationKey
    * @param {Promise<{model: string, provider?: string, vendorIconKey?: string}|undefined>} task
    */
   trackModel(this: any, conversationKey, task) {
+    const state = this.active.get(conversationKey);
     const pending = Promise.resolve(task)
       .then((model) => {
         if (!model?.model) return undefined;
-        this.models.set(conversationKey, model);
-        // A live card takes it as soon as it lands — the terminal one is handled by `settleModel`.
+        // A lookup can finish after a rebind or after the actual model was confirmed.
         const live = this.active.get(conversationKey);
+        if (state?.modelPending !== pending || (live && live.modelPending !== pending)) return undefined;
+        this.models.set(conversationKey, { sessionId: state.sessionId, selection: model });
         if (live && !live.finished) {
           live.model = model;
           arm(this, live);
@@ -822,8 +826,10 @@ export const replyFrameMethods = {
         });
         return undefined;
       });
-    const state = this.active.get(conversationKey);
-    if (state) state.modelPending = pending;
+    if (state) {
+      state.modelPending = pending;
+      state.model = undefined;
+    }
     return pending;
   },
 

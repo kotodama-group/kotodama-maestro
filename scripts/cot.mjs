@@ -460,7 +460,8 @@ await test('direct trivial answer with zero CoT content recalls empty CoT placeh
   assert.equal(cardkit.created.length, 1, 'pure answer card was sent');
   const card = cardkit.cardFor();
   assert.equal(elementOf(card, ANSWER_ELEMENT_ID)?.content, '你好！有什么可以帮你？');
-  assert.equal(elementOf(card, PROCESS_ELEMENT_ID), undefined);
+  assert.equal(elementOf(card, PROCESS_ELEMENT_ID).expanded, false);
+  assert.match(elementOf(card, 'process_timing').content, /无工具调用/);
 });
 
 await test('createMessageCot failure degrades seamlessly to streaming reply card without losing the answer', async () => {
@@ -556,7 +557,8 @@ await test('answer card preserves code_changes outline box while CoT holds detai
 
   const card = cardkit.cardFor();
   assert.ok(elementOf(card, CODE_CHANGES_ELEMENT_ID), 'code_changes outline box MUST remain on the answer card');
-  assert.equal(elementOf(card, PROCESS_ELEMENT_ID), undefined, 'no legacy process panel on answer card');
+  assert.deepEqual(elementOf(card, PROCESS_ELEMENT_ID).elements.map(el => el.element_id), ['process_timing'],
+    'the compact summary does not duplicate native tool output');
 
   const cotEvents = openApi.eventsFor();
   assert.ok(
@@ -577,12 +579,12 @@ await test('answer card preserves code_changes outline box while CoT holds detai
     modelTailElements({
       model: 'anthropic/claude-opus-4-6-20250514',
       reasoningEffort: 'high',
-      meta: 'Ctx 45%',
+      meta: '上下文 45%',
       clientType: 'mobile',
     }),
   );
   assert.ok(desktopTail.includes('claude-opus-4-6-20250514 · 思考: 高 · 上下文 45%'));
-  assert.ok(mobileTail.includes('opus-4-6 · 高 · Ctx 45%'), 'mobile drops the vendor prefix and date suffix; the context abbreviation comes from replyStatsLine');
+  assert.ok(mobileTail.includes('opus-4-6 · 思考: 高 · 上下文 45%'), 'mobile shortens the model while preserving the same labels');
 });
 
 await test('quoting a native CoT bubble recovers turn context, maps /pin to answer card, and filters Completed fallback', async () => {
@@ -933,7 +935,7 @@ await test('584px-aware cotToolTitle, long-thought deduplication, and 300309 reb
   // 3. Feishu's reply carries the quote; workspace/model stay in the bottom footer even with CoT
   const { replies, cardkit } = createCotReplies();
   replies.workspaces = { async describe() { return { workspace: 'kotodama-maestro', title: '审计会话' }; } };
-  replies.models.set('oc_309', { model: 'gemini-4-carbon', provider: 'cursor', reasoningEffort: 'high' });
+  replies.models.set('oc_309', { sessionId: 'cursor:s_309', selection: { model: 'gemini-4-carbon', provider: 'cursor', reasoningEffort: 'high' } });
   replies.stats = () => ({ contextTokens: 90_000, contextWindow: 200_000 });
   replies.noteTrigger('oc_309', { chatId: 'oc_309', messageId: 'om_u309', chatType: 'group', text: '长输出', clientType: 'pc' });
   replies.ensure({ conversationKey: 'oc_309', sessionId: 'cursor:s_309' });

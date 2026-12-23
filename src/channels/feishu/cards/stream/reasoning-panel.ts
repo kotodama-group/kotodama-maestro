@@ -9,6 +9,7 @@
 import { sanitizeFeishuCardMarkdown } from '../../../../shared/render.js';
 import { processPanelElement } from '../process/index.js';
 import { formatElapsed } from '../process/shared.js';
+import { muted } from '../design/primitives.js';
 import { feedPinButton } from './context.js';
 import { operationGroupElement, operationGroups, toolCallCount } from './operation-groups.js';
 
@@ -107,17 +108,36 @@ function briefStepsOf(state: any, reasoningSource: string): string[] {
   return briefs.slice(-maxSteps);
 }
 
-/** Build the card's process panel, or undefined when this turn has no process to show. */
-export function reasoningPanelForState(state: any) {
-  if (state?.showPanel === false || state?.cot || state?.cotDelivered) return undefined;
-  // Native CoT owns raw reasoning in its opt-in mode. In the default card mode we retain only
-  // explicit safety warnings and represent the work through normalized activity instead.
-  const reasoningSource = String(
-    state?.thinkingDisplay ?? state?.thinkingWindow ?? state?.thinkingText ?? '',
-  ).trim();
+const setupLabels = { creating: '新建会话', restoring: '恢复会话', preparing: '准备会话' };
+
+/** The gateway sees the adapter handshake and first useful output, not provider-internal steps. */
+function stageLines(state: any): string[] {
+  const { setupAt, adapterReadyAt, firstOutputAt, firstToolAt, turnEndedAt } = state.latency ?? {};
+  const now = turnEndedAt ?? Date.now();
+  const lines: string[] = [];
+  const stage = (name: string, start: number, end?: number) => {
+    const active = end == null && state.running !== false;
+    const elapsed = formatElapsed(Math.max(0, (end ?? now) - start)) || '不足 1 秒';
+    lines.push((active ? '正在' : '') + name + ' · ' + elapsed);
+  };
+  const setup = setupLabels[state.setupPhase];
+  if (setup && setupAt != null) stage(setup, setupAt, adapterReadyAt);
+  if (adapterReadyAt != null) {
+    const first = [firstOutputAt, firstToolAt].filter(at => at >= adapterReadyAt);
+    stage('等待模型响应', adapterReadyAt, first.length ? Math.min(...first) : undefined);
+  }
+  return lines;
+}
+
+/** Keep the fold mounted. Native CoT and hidden-detail mode get just the stage and tool summary. */
+function processDetails(state: any) {
+  const showDetails = state.showPanel !== false && !state.cot && !state.cotDelivered;
+  const reasoningSource = showDetails
+    ? String(state.thinkingDisplay ?? state.thinkingWindow ?? state.thinkingText ?? '').trim()
+    : '';
   const warnings = warningsOf(reasoningSource);
-  const briefSteps = briefStepsOf(state, reasoningSource);
-  const rawDetail = String(state?.detailMarkdown ?? state?.detail ?? '').trim();
+  const briefSteps = showDetails ? briefStepsOf(state, reasoningSource) : [];
+  const rawDetail = showDetails ? String(state.detailMarkdown ?? state.detail ?? '').trim() : '';
   const detail = rawDetail
     ? tailWindowBytes(
         sanitizeFeishuCardMarkdown(rawDetail).trim(),
@@ -125,21 +145,24 @@ export function reasoningPanelForState(state: any) {
         DETAIL_OMITTED,
       )
     : '';
-  const timing = String(state?.timingMarkdown ?? state?.timing ?? '').trim();
-  const groups = operationGroups(state?.tools ?? [], {
-    cwd: state?.cwd,
-    clientType: state?.clientType,
-    iconKeys: state?.iconKeys,
-  });
-  // A turn with only hidden reasoning still keeps the compact "思考过程 · 用时" header (and its pin
-  // action), but its body carries no raw model prose.
-  if (!reasoningSource && warnings.length === 0 && !detail && !timing && groups.length === 0) return undefined;
+  const groups = showDetails ? operationGroups(state.tools ?? [], {
+    cwd: state.cwd,
+    clientType: state.clientType,
+    iconKeys: state.iconKeys,
+  }) : [];
+  const calls = toolCallCount(state.tools);
+  const lines = stageLines(state);
+  if (!calls) lines.push(state.running === false ? '无工具调用' : '尚无工具调用');
+  else if (!groups.length) lines.push(calls + ' 次工具调用');
+  const timing = [
+    ...lines.map(line => muted(line)),
+    showDetails ? String(state.timingMarkdown ?? state.timing ?? '').trim() : '',
+  ].filter(Boolean).join('\n');
   // The process fold is collapsed by default on every turn. Feishu owns the click state after it
   // is inserted, and the live patch path deliberately never re-sends `expanded`.
   const expanded = state?.panelExpanded === true;
   const elapsed = elapsedLabelOf(state);
   const isMobile = state?.clientType === 'mobile';
-  const calls = toolCallCount(state?.tools ?? []);
   const interactions = Array.isArray(state?.interactions) ? state.interactions.length : 0;
   const waiting = interactions > 0 && state.interactions.some((round: any) => round?.status === 'waiting');
   const summary = [
@@ -162,7 +185,13 @@ export function reasoningPanelForState(state: any) {
     }),
     margin: '0px',
   };
+  return panel;
+}
+
+/** Keep pinning independent of tool use, including native CoT and direct replies. */
+export function reasoningPanelForState(state: any) {
   const conversationKey = state?.conversationKey ?? state?.scope?.conversationKey;
+  const panel = processDetails(state);
   if (!conversationKey) return panel;
   return {
     tag: 'column_set',

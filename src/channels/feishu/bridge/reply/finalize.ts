@@ -18,7 +18,7 @@ import { deliverAnswerImages, prepareAnswerImages, sendPreparedAnswerImages, str
 import { finishCodeBlockPatches } from './chain.js';
 import { cardContext, statusText, viewOf } from './render.js';
 import { deliverableFiles, tailElements } from './tail.js';
-import { latencyReport } from './latency.js';
+import { latencyReport, markLatency } from './latency.js';
 import { engineOfSession } from '../../../../engines/catalog.js';
 import { isServerInternalError } from './outcome.js';
 import { syncProcessSlot } from './process-slot.js';
@@ -52,7 +52,7 @@ export const replyFinalizeMethods = {
    * a third of them by `turn/end`, and the terminal card would then reveal the rest in one jump,
    * which is exactly the "no streaming" behaviour the pump exists to remove.
    */
-  finalize(this: any, conversationKey, /** @type {{reason?: any, errorText?: any, turnEnd?: any, preserveQueue?: boolean}} */ { reason, errorText, turnEnd, preserveQueue = false }: any = {}) {
+  finalize(this: any, conversationKey, /** @type {{reason?: any, errorText?: any, turnEnd?: any, preserveQueue?: boolean}} */ { reason, errorText, errorCode, turnEnd, preserveQueue = false }: any = {}) {
     const state = this.active.get(conversationKey);
     if (!state) return;
     // **The end of a turn this card does not own is not its end.** A card opened under a message that
@@ -141,6 +141,7 @@ export const replyFinalizeMethods = {
     const closingKey = state.id || `${conversationKey}#${Date.now()}`;
     state.closingKey = closingKey;
     this.closing.set(closingKey, state);
+    if (errorCode) state.errorCode = errorCode;
     if (errorText) state.errorText = String(errorText).slice(0, 900);
     if (state.pushTimer) {
       clearTimeout(state.pushTimer);
@@ -170,6 +171,7 @@ export const replyFinalizeMethods = {
       clearTimeout(state.cotCardOpenTimer);
       state.cotCardOpenTimer = undefined;
     }
+    markLatency(state, 'turnEndedAt');
     state.running = false;
     if (state.answer.trim()) state.panelExpanded = false;
     // What the turn cost, for the closing line of the terminal card: without one a finished reply just

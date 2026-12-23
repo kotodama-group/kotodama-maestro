@@ -47,9 +47,19 @@ function turnSeconds(state) {
   return typeof base === 'number' ? Math.max(0, Math.round((Date.now() - base) / 1000)) : 0;
 }
 
-/** Two-tier silent-wait escalation before any tool, reasoning, or answer arrives. */
-const WAIT_TIER_1_MS = 8_000;
-const WAIT_TIER_2_MS = 20_000;
+// Only engine events advance this clock. A successful CardKit heartbeat is not model progress.
+function progressLine(state, phrase: string) {
+  const total = turnSeconds(state);
+  const idle = Math.max(0, Date.now() - (state.lastProgressAt ?? state.startedAt ?? Date.now()));
+  const mobile = state.clientType === 'mobile';
+  const elapsed = mobile ? formatElapsedCompact : formatElapsed;
+  if (idle >= 120_000) {
+    return mobile ? elapsed(idle) + '无进展，可能异常' : elapsed(idle) + '未收到新进展，连接可能异常。可停止后发送 /env 自检';
+  }
+  if (idle >= 60_000) return mobile ? elapsed(idle) + '无新进展' : phrase + ' · ' + elapsed(idle) + '未收到新进展';
+  if (idle >= 30_000) return phrase + ' · 响应较慢 · ' + elapsed(total * 1000);
+  return total >= 10 ? phrase + ' · ' + elapsed(total * 1000) : phrase;
+}
 
 /**
  * One desktop status row, beside the spinner and the stop button.
@@ -136,7 +146,7 @@ function activityStatus(state) {
   const excerpt = state.cot || state.cotDelivered ? reasoningExcerpt(state) : '';
   const thinkingLine = () => {
     const phrase = activityPhrase('thinking', 'doing');
-    if (!excerpt) return phrase;
+    if (!excerpt) return progressLine(state, phrase);
     const total = turnSeconds(state);
     return liveStatusLine(phrase, excerpt, total, state.clientType === 'mobile', total);
   };
@@ -167,12 +177,16 @@ function activityStatus(state) {
   // that says the work is moving — see `reasoningExcerpt` for what is and is not shown.
   const phrase = activityPhrase('thinking', 'doing');
   if (excerpt) return thinkingLine();
-  if (!state.answer && (!state.tools || state.tools.length === 0) && typeof state.startedAt === 'number') {
-    const waitedMs = Date.now() - state.startedAt;
-    if (waitedMs >= WAIT_TIER_2_MS) return '问题较复杂，仍在努力生成，请再等一下…';
-    if (waitedMs >= WAIT_TIER_1_MS) return '仍在连接模型…';
+  if (state.answer) return progressLine(state, '正在生成回答');
+  if (state.thinkingText || state.tools?.length) return progressLine(state, phrase);
+  switch (state.phase) {
+    case 'creating': return progressLine(state, '正在新建会话');
+    case 'restoring': return progressLine(state, '正在恢复会话');
+    case 'preparing': return progressLine(state, '正在准备会话');
+    case 'waiting': return progressLine(state, '正在等待模型响应');
+    case 'retrying': return progressLine(state, '正在重试请求');
+    default: return progressLine(state, state.turnStarted === false ? '已收到消息，正在准备' : phrase);
   }
-  return phrase;
 }
 
 /**
@@ -261,7 +275,7 @@ export function statusText(state) {
     // Not 「已完成」: the card gave up waiting for a turn that was still running (or never began).
     // The reply may well continue in the Harness; this card just stops being the place it lands.
     if (state.outcome === 'detached') return '已停止跟随本轮';
-    if (state.outcome === 'error') return '运行出错，请重试';
+    if (state.outcome === 'error') return state.errorCode === 'modelProviderNotConfigured' ? '无法继续这段会话' : '运行出错，请重试';
     if (state.outcome === 'truncated') return '已达输出上限，回复不完整';
     return state.answer.trim() ? '已完成' : '（没有内容）';
   }
@@ -288,6 +302,7 @@ const LIVE_MODE_PREFIX: Record<string, string> = {
 export function statusColor(state) {
   if (!state?.running) return 'grey';
   if (state.stopping) return 'orange';
+  if (!state.activity && !state.bgWait && Date.now() - (state.lastProgressAt ?? state.startedAt) >= 60_000) return 'orange';
   if (state.interactions?.some((round) => round.status === 'waiting')) return 'orange';
   return 'blue';
 }
@@ -331,6 +346,8 @@ export function viewOf(state) {
     thoughts: Array.isArray(state.thoughts) ? state.thoughts.slice(-8) : [],
     interactions: state.interactions ?? [],
     startedAt: state.startedAt,
+    setupPhase: state.setupPhase,
+    latency: state.latency,
     detailMarkdown:
       state.showPanel === false || state.cot || state.cotDelivered ? '' : String(state.detail ?? ''),
     timingMarkdown:
@@ -376,9 +393,12 @@ export function viewOf(state) {
   };
 }
 
-/** The card as it is created: a status bar and a stop button, nothing else. */
+/** The initial process fold and live controls. */
 export function renderInitial(state) {
   return initialCard({
+    startedAt: state.startedAt,
+    setupPhase: state.setupPhase,
+    latency: state.latency,
     prompt: state.prefaceOnly ? undefined : state.prompt,
     trigger: state.prefaceOnly ? undefined : state.trigger,
     attachments: state.prefaceOnly ? undefined : state.attachments,
@@ -447,6 +467,7 @@ export function panelTitle(state) {
  */
 export function cardContext(state) {
   return {
+    errorCode: state.errorCode,
     cardId: state.cardId,
     messageId: state.messageId,
     sessionId: state.sessionId,

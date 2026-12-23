@@ -575,6 +575,40 @@ export function readCodexThreadHistory(
   return empty;
 }
 
+/** Simple scalar defaults for a cold preview. A live ACP selection takes precedence. */
+function configuredDefaults(text: string) {
+  const root: Record<string, string> = {};
+  const profiles = new Map<string, Record<string, string>>();
+  let section: Record<string, string> | undefined = root;
+  let multiline = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (multiline) {
+      if (line.includes(multiline)) multiline = '';
+      continue;
+    }
+    if (!line || line.startsWith('#')) continue;
+    const delimiter = line.match(/=\s*("{3}|'{3})/)?.[1];
+    if (delimiter) {
+      if (line.indexOf(delimiter) === line.lastIndexOf(delimiter)) multiline = delimiter;
+      continue;
+    }
+    if (line.startsWith('[')) {
+      const id = line.match(/^\[profiles\.["']?([\w-]+)["']?\]\s*(?:#.*)?$/)?.[1];
+      section = undefined;
+      if (id) {
+        section = {};
+        profiles.set(id, section);
+      }
+      continue;
+    }
+    const setting = line.match(/^(model|profile|model_provider|model_reasoning_effort)\s*=\s*(["'])([\w.:/@+-]+)\2\s*(?:#.*)?$/);
+    if (section && setting) section[setting[1]] = setting[3];
+  }
+  const effective = { ...root, ...profiles.get(root.profile) };
+  return { model: effective.model, provider: effective.model_provider, effort: effective.model_reasoning_effort };
+}
+
 export class CodexEngine extends AcpSessionEngine {
   get spec() {
     return CODEX_SPEC;
@@ -583,6 +617,7 @@ export class CodexEngine extends AcpSessionEngine {
   constructor(options: any = {}) {
     super({ probe: probeCodexAgent, ...options });
     this.effortConfigId = 'reasoning_effort';
+    this.sessionEffort = new WeakMap<object, string>();
     this.sessionFastConfig = new WeakMap<object, { id: string; boolean: boolean; value?: 'on' | 'off' } | null>();
     /** Sessions whose client must be recycled once their running turn settles. */
     this.recycleAfterTurn = new Set<string>();
@@ -1212,12 +1247,12 @@ export class CodexEngine extends AcpSessionEngine {
   override openAdapterSession(client: AcpClient, record: any, cwd: string) {
     // A new/load handshake may omit configOptions; never carry a Fast control over from the old boot.
     this.sessionFastConfig.delete(record);
+    this.sessionEffort.delete(record);
     return super.openAdapterSession(client, record, cwd);
   }
 
   ingestConfigOptions(options: any, record?: any): void {
     if (!Array.isArray(options)) return;
-    this.liveEffort = undefined;
     const fastOption = options.find((option: any) =>
       /^(fast-mode|fast|fast_mode|fastMode)$/.test(String(option?.id ?? option?.configId ?? '')),
     );
@@ -1234,7 +1269,15 @@ export class CodexEngine extends AcpSessionEngine {
     }
     for (const option of options) {
       const id = String(option?.id ?? option?.configId ?? '');
-      if ((id === 'effort' || id === 'reasoning_effort' || id === 'reasoningEffort') && Array.isArray(option.options ?? option.values)) {
+      if (id === 'effort' || id === 'reasoning_effort' || id === 'reasoningEffort') {
+        const current = String(option.currentValue ?? '').trim();
+        if (current && record && this.sessionEffort.get(record) !== current) {
+          this.sessionEffort.set(record, current);
+          if (this.activeTurns.get(record.sessionId)?.promptInFlight) {
+            this.emitEvent(record.sessionId, record, 'model/confirmed', {});
+          }
+        }
+        if (!Array.isArray(option.options ?? option.values)) continue;
         this.effortConfigId = id === 'reasoningEffort' ? 'reasoning_effort' : id;
         const values = option.options ?? option.values;
         this.discoveredEfforts = values
@@ -1244,12 +1287,17 @@ export class CodexEngine extends AcpSessionEngine {
             return { id: value, name: String(item?.name ?? item?.label ?? value) };
           })
           .filter(Boolean);
-        const current = String(option.currentValue ?? '').trim();
-        if (current) this.liveEffort = current;
       }
-      if (id === 'model' && Array.isArray(option.options ?? option.values)) {
-        const values = option.options ?? option.values;
+      if (id === 'model') {
         const current = String(option.currentValue ?? '').trim();
+        if (record && current && record.liveModel !== current) {
+          record.liveModel = current;
+          if (this.activeTurns.get(record.sessionId)?.promptInFlight) {
+            this.emitEvent(record.sessionId, record, 'model/confirmed', {});
+          }
+        }
+        const values = option.options ?? option.values;
+        if (!Array.isArray(values)) continue;
         const models: any[] = [];
         for (const item of values) {
           const value = String(item?.value ?? item?.id ?? item ?? '').trim();
@@ -1270,9 +1318,6 @@ export class CodexEngine extends AcpSessionEngine {
           );
         }
         if (models.length > 0) this.discoveredModels = models;
-        // The model Codex actually runs when the user never picked one: `model` in
-        // ~/.codex/config.toml. Without it the card named the first catalog entry instead.
-        if (current && record) record.liveModel = current;
       }
       if (id === 'mode' && Array.isArray(option.options ?? option.values)) {
         // Permission profiles the user defined in ~/.codex/config.toml (codex-acp >= 2.12)
@@ -1298,8 +1343,9 @@ export class CodexEngine extends AcpSessionEngine {
 
   settleNewSessionDefaults(record) {
     if (!record || record._feishuModelSelectedAt) return;
-    if (!record.reasoningEffort && isExpensiveEffort(this.liveEffort)) {
-      const effort = clampExpensiveDefaultEffort(this.liveEffort, this.discoveredEfforts);
+    const liveEffort = this.sessionEffort.get(record);
+    if (!record.reasoningEffort && isExpensiveEffort(liveEffort)) {
+      const effort = clampExpensiveDefaultEffort(liveEffort, this.discoveredEfforts);
       if (effort) record.reasoningEffort = effort;
     }
     if (this.sessionFastConfig.get(record)?.value === 'on' && record.fastMode !== 'on' && record.fastMode !== 'off') {
@@ -1326,11 +1372,19 @@ export class CodexEngine extends AcpSessionEngine {
   async applyLiveModelConfig(client, record, rawId, requestedFast?: 'on' | 'off') {
     const allowed = this.allowedModelValues();
     const wanted = record.pendingModel || (record.model && record.model !== 'default' ? record.model : undefined);
-    if (wanted && wanted !== 'default' && (allowed.size === 0 || allowed.has(wanted))) {
+    if (record.pendingModel && allowed.size > 0 && !allowed.has(wanted)) {
+      // A selection made before reconnecting can disappear from the live adapter's options.
+      record.pendingModel = undefined;
+      if (record.model === wanted) record.model = undefined;
+      requestedFast = undefined;
+      this.emitEvent(record.sessionId, record, 'model/apply-failed', { model: wanted, message: 'model unavailable' });
+    } else if (wanted && wanted !== 'default' && (allowed.size === 0 || allowed.has(wanted))) {
       try {
         const result = await client.sessionSetConfigOption({ sessionId: rawId, configId: 'model', value: wanted });
         this.ingestConfigOptions(result?.configOptions, record);
-        record.model = wanted;
+        const reported = result?.configOptions?.find?.((option) => (option.id ?? option.configId) === 'model');
+        record.liveModel = String(reported?.currentValue ?? '').trim() || wanted;
+        record.model = record.liveModel;
         record.pendingModel = undefined;
       } catch (modelErr: any) {
         if (record.model === wanted) record.model = undefined;
@@ -1344,15 +1398,15 @@ export class CodexEngine extends AcpSessionEngine {
     }
     if (record.reasoningEffort) {
       const effortId = this.effortConfigId || 'reasoning_effort';
-      await client
-        .sessionSetConfigOption({ sessionId: rawId, configId: effortId, value: record.reasoningEffort })
-        .catch(async () => {
-          if (effortId !== 'effort') {
-            await client
-              .sessionSetConfigOption({ sessionId: rawId, configId: 'effort', value: record.reasoningEffort })
-              .catch(() => {});
-          }
-        });
+      const applyEffort = async (configId: string) => {
+        const result = await client.sessionSetConfigOption({ sessionId: rawId, configId, value: record.reasoningEffort });
+        const reported = result?.configOptions?.find?.(option =>
+          ['effort', 'reasoning_effort', 'reasoningEffort'].includes(option.id ?? option.configId));
+        this.sessionEffort.set(record, String(reported?.currentValue ?? '').trim() || record.reasoningEffort);
+      };
+      await applyEffort(effortId).catch(async () => {
+        if (effortId !== 'effort') await applyEffort('effort').catch(() => {});
+      });
     }
     const fast = requestedFast ?? record.fastMode;
     const config = this.sessionFastConfig.get(record);
@@ -1381,10 +1435,16 @@ export class CodexEngine extends AcpSessionEngine {
   }
 
   resolveSessionModelSummary(record: Record<string, any> = {}) {
-    const modelId = record.model || record.liveModel || this.defaultModelSelection().model;
+    const selected = [record.pendingModel, record.liveModel, record.model].find(id => id && id !== 'default');
+    const effort = this.sessionEffort.get(record) || record.reasoningEffort;
+    // Some adapters confirm only the model. Use configured effort only for the matching model.
+    const needsDefaults = !selected || (!effort && selected === record.liveModel);
+    const defaults = needsDefaults ? this.defaultModelSelection() : undefined;
+    const modelId = selected || defaults?.model || 'default';
     const catalogModel = this.findCatalogModel(modelId);
-    const provider = catalogModel?.provider || 'openai';
-    const reasoningEffort = record.reasoningEffort || catalogModel?.reasoning?.defaultEffort;
+    const provider = (selected ? catalogModel?.provider : defaults?.provider) || 'openai';
+    const configuredEffort = defaults?.model === modelId ? defaults.reasoningEffort : undefined;
+    const reasoningEffort = effort || configuredEffort || catalogModel?.reasoning?.defaultEffort;
     const contextWindow = record.contextSize || catalogModel?.contextWindow || 272_000;
     const fastConfig = this.sessionFastConfig.get(record);
     const fast = this.readyPickerClient(record) && fastConfig !== undefined
@@ -1416,7 +1476,10 @@ export class CodexEngine extends AcpSessionEngine {
         if (!client) record.model = modelValue;
       }
     }
-    if (effort) record.reasoningEffort = String(effort);
+    if (effort) {
+      record.reasoningEffort = String(effort);
+      if (!client) this.sessionEffort.delete(record);
+    }
     const requestedFast = fast == null ? undefined : fast === false || fast === 'off' ? 'off' : 'on';
     if (client) {
       await this.applyLiveModelConfig(client, record, record.adapterSessionId, requestedFast).catch(() => {});
@@ -1434,14 +1497,20 @@ export class CodexEngine extends AcpSessionEngine {
     };
   }
 
-  /** Catalog recommendation. A session may use a different model from Codex config. */
+  /** Catalog order is a recommendation, never evidence of what will run. */
   defaultModelSelection() {
-    const first = this.discoveredModels.find((model) => model.isDefault) ?? this.discoveredModels[0];
-    return {
-      provider: 'openai',
-      model: first?.id || 'default',
-      ...(first?.reasoning?.defaultEffort ? { reasoningEffort: first.reasoning.defaultEffort } : {}),
-    };
+    const path = join(codexHomeDir(this.env), 'config.toml');
+    try {
+      const stat = statSync(path);
+      const stamp = [stat.ino, stat.mtimeMs, stat.ctimeMs, stat.size].join(':');
+      if (this.defaultsCache?.stamp !== stamp) {
+        this.defaultsCache = { stamp, ...configuredDefaults(readFileSync(path, 'utf8')) };
+      }
+    } catch {
+      this.defaultsCache = undefined;
+    }
+    const { provider, model, effort } = this.defaultsCache ?? {};
+    return { provider: provider || 'openai', model: model || 'default', ...(effort ? { reasoningEffort: effort } : {}) };
   }
 
   modeCatalog() {
@@ -1459,17 +1528,17 @@ export class CodexEngine extends AcpSessionEngine {
         : DEFAULT_CODEX_MODELS.map((model) => enrichCodexModel(model, this.discoveredEfforts));
     const record = sessionId ? this.sessions.get(sessionId) : undefined;
     if (this.readyPickerClient(record) && this.sessionFastConfig.has(record)) {
-      const current = record.model || record.liveModel;
+      const current = record.pendingModel || record.liveModel || record.model;
       const config = this.sessionFastConfig.get(record);
       models = models.map((model) => model.id === current
         ? { ...model, fast: config ? CODEX_FAST_OPTION : undefined }
         : model);
     }
-    const recommendation = this.defaultModelSelection();
+    const recommendation = models.find((model) => model.isDefault) ?? models[0];
     return {
       groups: [{ id: 'openai', name: 'GPT', models }],
-      default: recommendation,
-      ...(recommendation.model !== 'default' ? { recommendedModel: recommendation.model } : {}),
+      default: this.defaultModelSelection(),
+      ...(recommendation?.id ? { recommendedModel: recommendation.id } : {}),
       failures: [],
     };
   }

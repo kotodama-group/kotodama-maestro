@@ -108,6 +108,7 @@ function listButton(label, behaviors, options: any = {}) {
 function modelLabel(model) {
   const name = String(model ?? '').trim();
   if (!name) return '';
+  if (name === 'default') return '模型待确认';
   return name.includes('/') ? name.slice(name.lastIndexOf('/') + 1) : name;
 }
 
@@ -863,7 +864,8 @@ function buildDirBrowserCard(
   }
 
   // 1. Current Directory Real-Time Preview Panel
-  const pathDisplay = plain(inspection.path, isMobile ? 54 : 96);
+  // Inline code is literal. Markdown escapes here would become part of the copied path.
+  const pathDisplay = truncatePlainText(String(inspection.path).replace(/`/g, "'"), isMobile ? 96 : 192);
   const badges: any[] = [];
   if (!inspection.accessible) {
     badges.push(tone('sc_red', `无法访问 (${inspection.errorCode || 'ERR'})`));
@@ -871,8 +873,6 @@ function buildDirBrowserCard(
     badges.push(inspection.writable ? tone('sc_green', '● 可读写') : tone('sc_yellow', '● 只读'));
     if (inspection.isGitRepo) {
       badges.push(tone('sc_blue', `Git · ${plain(inspection.gitBranch || 'HEAD', 24)}`));
-    } else {
-      badges.push(muted('普通目录'));
     }
     badges.push(muted(`${inspection.totalSubdirs} 个子目录 · ${inspection.totalFiles} 个文件`));
   }
@@ -899,52 +899,15 @@ function buildDirBrowserCard(
       }),
     );
   } else {
-    const leftItems: any[] = [];
-    if (inspection.keyFiles.length > 0) {
-      leftItems.push(`**工程标识**：${inspection.keyFiles.map((f) => `\`${truncatePlainText(String(f).replace(/`/g, "'"), 22)}\``).join(' ')}`);
-    } else {
-      leftItems.push('**工程标识**：暂无典型工程配置文件');
-    }
-    const topDirs = inspection.subdirectories.slice(0, isMobile ? 4 : 5);
-    if (topDirs.length > 0) {
-      leftItems.push(
-        `**子目录预览**：${topDirs.map((d) => `${plain(d.name, 18)}${d.isGitRepo ? ' (Git)' : ''}`).join(' · ')}`,
-      );
-    } else {
-      leftItems.push('**子目录预览**：当前目录下无子文件夹');
-    }
-
-    const rightItems: any[] = [];
-    if (inspection.files.length > 0) {
-      rightItems.push(`**文件列表**：${inspection.files.slice(0, isMobile ? 4 : 6).map((f) => `\`${truncatePlainText(String(f).replace(/`/g, "'"), 20)}\``).join(' · ')}`);
-    } else {
-      rightItems.push('**文件列表**：当前目录下暂无普通文件');
-    }
-
-    if (isMobile) {
-      previewLines.push(md(faint([...leftItems, ...rightItems].join('\n')), { size: 'notation' }));
-    } else {
+    const files = inspection.files.slice(0, isMobile ? 4 : 6);
+    const markers = inspection.keyFiles.map((file) => '`' + truncatePlainText(String(file).replace(/`/g, "'"), 22) + '`');
+    if (markers.length) previewLines.push(md(faint('工程标识  ' + markers.join(' · ')), { size: 'notation' }));
+    if (files.length) {
       previewLines.push({
-        tag: 'column_set',
-        flex_mode: 'none',
-        horizontal_spacing: '12px',
-        margin: '4px 0px 0px 0px',
-        columns: [
-          {
-            tag: 'column',
-            width: 'weighted',
-            weight: 1,
-            vertical_align: 'top',
-            elements: [md(faint(leftItems.join('\n')), { size: 'notation' })],
-          },
-          {
-            tag: 'column',
-            width: 'weighted',
-            weight: 1,
-            vertical_align: 'top',
-            elements: [md(faint(rightItems.join('\n')), { size: 'notation' })],
-          },
-        ],
+        tag: 'collapsible_panel',
+        expanded: false,
+        header: { title: { tag: 'plain_text', content: '查看文件预览' } },
+        elements: [md(faint(files.map((file) => '`' + truncatePlainText(String(file).replace(/`/g, "'"), 36) + '`').join(' · ')), { size: 'notation' })],
       });
     }
   }
@@ -1019,7 +982,7 @@ function buildDirBrowserCard(
             elements: [
               {
                 tag: 'button',
-                text: { tag: 'plain_text', content: '选定此目录并进入工作区' },
+                text: { tag: 'plain_text', content: '进入工作区' },
                 icon: { tag: 'standard_icon', token: 'folder_outlined' },
                 type: 'primary_filled',
                 size: 'small',
@@ -1194,7 +1157,7 @@ function buildDirBrowserCard(
       padding: '4px 0px',
       margin: '4px 0px 0px 0px',
       elements: [
-        md(faint('在当前目录下新建子文件夹（创建后自动跳转预览）：'), { size: 'notation' }),
+        md(faint('新建子文件夹后将显示预览'), { size: 'notation' }),
         {
           tag: 'input',
           name: 'folder_name',
@@ -1223,13 +1186,13 @@ function buildDirBrowserCard(
     });
   }
 
-  elements.push(footnote(`更新于 ${formatClock(nowMs)} · 支持层级浏览、新建目录与实时预览`));
+  elements.push(footnote(`更新于 ${formatClock(nowMs)} · 仅预览，选择后生效`));
 
-  const subtitle = `当前目录：${shortenPath(inspection.path, 48)}`;
+  const subtitle = `目录预览 · ${shortenPath(inspection.path, 48)}`;
   return lightCard(
     [
       autoRow(
-        [pill('DIRECTORY', 'sc_blue')],
+        [pill('目录预览', 'sc_blue')],
         [
           menuBackChip(scope),
           callbackChip(
@@ -1245,7 +1208,6 @@ function buildDirBrowserCard(
           panelCloseChip(scope),
         ],
       ),
-      md(muted(subtitle), { size: 'normal', margin: '0px 0px 4px 0px' }),
       ...elements,
     ],
     { padding: '12px 14px 12px 14px', summary: subtitle },

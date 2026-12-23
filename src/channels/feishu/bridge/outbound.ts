@@ -20,7 +20,7 @@
  */
 
 import { engineOfSession } from '../../../engines/catalog.js';
-import { formatEngineError, formatModelApplyWarning } from '../../../engines/diagnostics.js';
+import { engineRecoveryCode, formatEngineError, formatModelApplyWarning } from '../../../engines/diagnostics.js';
 import { vendorOf } from '../cards/design/vendor.js';
 // The one tool-label table, shared with the process panel's rows and the card's status line.
 import { activityOf } from '../cards/stream/toolview.js';
@@ -193,6 +193,7 @@ export class OutboundBridge {
         if (opened) {
           this.replies?.finalize?.(conversationKey, {
             reason: 'error',
+            errorCode: engineRecoveryCode(error),
             errorText: formatEngineError(error, { engine: payload?.engine ?? engineOfSession(sessionId) }),
           });
         }
@@ -270,25 +271,26 @@ export class OutboundBridge {
    * already cached. A failure leaves the tail with no icon rather than no line.
    */
   noteModel(conversationKey, sessionId) {
-    // **Handed over rather than awaited.** The lookup ends in an image upload, and a short turn can
-    // finish first — which is why the tail's model and icon appeared only sometimes. `trackModel` keeps
-    // the promise so the terminal card can wait for it (bounded) and remembers the answer for every
-    // card after this one; see its note.
     const task = (async () => {
       const selection = await this.models?.(sessionId);
       if (!selection?.model) return undefined;
+      if (selection.model === 'default') return { model: '模型待确认' };
       const vendor = vendorOf(selection.model, selection.provider);
-      const vendorIconKey = await this.icons?.keyFor(vendor);
-      return {
+      const model = {
         model: selection.model,
         provider: selection.provider,
         ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
-        vendorIconKey,
+        vendorIconKey: undefined as string | undefined,
       };
+      // Each lookup owns a fresh object. A late upload can decorate only that selection.
+      if (this.icons) {
+        void Promise.resolve().then(() => this.icons.keyFor(vendor))
+          .then(key => { model.vendorIconKey = key; })
+          .catch(() => {});
+      }
+      return model;
     })();
     const track = this.replies.trackModel;
-    // A replies object without `trackModel` — a minimal wiring, or a test double — still gets the
-    // lookup; it just does not get the waiting, which is the only thing `trackModel` adds.
     if (typeof track !== 'function') return task.catch(() => undefined);
     return track.call(this.replies, conversationKey, task);
   }
@@ -734,6 +736,7 @@ export class OutboundBridge {
         this.replies.finalize(conversationKey, {
           reason: kind,
           errorText,
+          errorCode: failure?.code,
           turnEnd: true,
           preserveQueue: Boolean(event.data?.reason?.preserveQueue),
         });
@@ -784,6 +787,15 @@ export class OutboundBridge {
         }
         return;
       }
+      case 'turn/phase':
+        this.replies.notePhase?.(conversationKey, event.data?.phase);
+        if (event.data?.phase !== 'waiting') return;
+        // Session loading and applyLiveConfig can change the model after turn/start.
+        void this.noteModel(conversationKey, sessionId).catch(() => {});
+        return;
+      case 'model/confirmed':
+        void this.noteModel(conversationKey, sessionId).catch(() => {});
+        return;
       case 'model/apply-failed': {
         // The turn still runs on whatever model the process already had. The card has to say so;
         // the gateway log is not where the reader is looking.

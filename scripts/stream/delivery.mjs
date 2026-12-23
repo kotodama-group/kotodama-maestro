@@ -50,8 +50,8 @@ await test('a turn opens one card and grows it in place', async () => {
   assert.equal(cardkit.sent[0].options.replyTo, 'om_in', 'as a reply to the question');
   assert.deepEqual(
     elementIds(cardkit.created[0]),
-    [stream.PROGRESS_ELEMENT_ID],
-    'Feishu supplies the native quote and the card opens with only the live status bar',
+    ['process_slot', stream.PROGRESS_ELEMENT_ID],
+    'Feishu supplies the native quote and the card opens with pin and status controls',
   );
 
   replies.appendReasoning(KEY, '想一下');
@@ -579,7 +579,7 @@ await test('a terminal write never leaves the answer off the card', async () => 
   const { replies, cardkit } = createReplies();
   replies.workspaces = { async describe() { return { workspace: 'terminal-repo', title: '终态标题' }; } };
   replies.noteTrigger(KEY, { chatId: KEY, messageId: 'om_terminal', chatType: 'p2p', text: '需要回答的问题' });
-  replies.models.set(KEY, { model: 'deepseek-v4-pro' });
+  replies.models.set(KEY, { sessionId: 'codex:terminal', selection: { model: 'deepseek-v4-pro' } });
   replies.ensure({ conversationKey: KEY, sessionId: 'codex:terminal' });
   await settle();
   replies.toolStarted(KEY, { name: 'read', args: { file_path: 'a.ts' } });
@@ -1018,12 +1018,14 @@ await test('dispose never throws, whatever state a card is in', async () => {
   assert.equal(replies.active.size, 0);
 });
 
-await test('the agent panel can be switched off by configuration', async () => {
+await test('turning off process details leaves only the stage and tool summary', async () => {
   const { replies, cardkit } = createReplies({ processPanel: false });
   replies.ensure({ conversationKey: KEY, sessionId: 'session-a' });
   replies.toolStarted(KEY, { name: 'read' });
   await settle();
-  assert.equal(elementOf(cardkit.cardFor(), panel.PROCESS_ELEMENT_ID), undefined);
+  const fold = elementOf(cardkit.cardFor(), panel.PROCESS_ELEMENT_ID);
+  assert.deepEqual(fold.elements.map(el => el.element_id), ['process_timing']);
+  assert.match(fold.elements[0].content, /1 次工具调用/);
 });
 
 // ── smoothness ─────────────────────────────────────────────────────────────────────

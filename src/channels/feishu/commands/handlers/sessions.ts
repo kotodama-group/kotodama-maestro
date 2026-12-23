@@ -245,6 +245,12 @@ export const sessionsHandlers = {
         });
       }
       case SESSION_NEW:
+        if (action.recovery === true) {
+          if (!action.sid || action.sid !== this.boundSession(conversationKey)) {
+            return infoCard('会话已切换', '这张卡片属于之前的会话，当前会话保持不变。');
+          }
+          return this.doNew(conversationKey, { message, recoverySession: action.sid });
+        }
         return this.doNew(conversationKey, { message, note: '已开启新对话，之前的会话已归档。' });
       case SESSION_HISTORY: {
         const limit = Number.isFinite(Number(action.n)) ? Number(action.n) : 5;
@@ -488,7 +494,7 @@ export const sessionsHandlers = {
       sessionId,
       engine: engineLabel,
       running: session?.running === true,
-      model: cleanModel ?? '未选择',
+      model: effectiveModel === 'default' ? '模型待确认' : cleanModel ?? '未选择',
       vendorIconKey,
       usedTokens: usage.usedTokens,
       // The card already knows how to say 「约」 for a heuristic figure; it was never told which one
@@ -846,7 +852,7 @@ export const sessionsHandlers = {
    * this safe to press. Archived with `stopActivity`, so a running turn cannot keep writing into a
    * conversation the user has walked away from.
    */
-  async doNew(this: any, conversationKey, /** @type {{note?: any, message?: any, title?: any, engine?: any}} */ { note, message, title, engine }: any = {}) {
+  async doNew(this: any, conversationKey, /** @type {{note?: any, message?: any, title?: any, engine?: any}} */ { note, message, title, engine, recoverySession }: any = {}) {
     let rawTitle = String(title ?? '').trim();
     let explicitEngine = engine;
     const flagMatch = NEW_ENGINE_FLAG.exec(rawTitle);
@@ -902,7 +908,13 @@ export const sessionsHandlers = {
       cwd = workspaces.find((workspace) => workspace.id === workspaceId)?.path;
     }
 
-    if (previous) {
+    if (recoverySession && this.boundSession(conversationKey) !== recoverySession) {
+      return infoCard('会话已切换', '当前会话保持不变。');
+    }
+    if (recoverySession && this.replies?.isActive?.(conversationKey)) {
+      return infoCard('正在处理新消息', '请等待当前任务结束后再新建会话。');
+    }
+    if (previous && !recoverySession) {
       // Close the card before the new session is bound. The archive is what ends the retired turn,
       // and a card that superseded another one tolerates one turn end — so the retirement was read
       // as "the turn I was queued behind has ended" and the card kept ticking.
@@ -926,7 +938,7 @@ export const sessionsHandlers = {
       });
     }
 
-    if (previous && (await this.router.sessionExists(previous))) {
+    if (!recoverySession && previous && (await this.router.sessionExists(previous))) {
       await this.harness.archiveSession(previous).catch((error) => {
         this.log.warn('archiving the previous session failed', {
           sessionId: previous,
@@ -954,7 +966,9 @@ export const sessionsHandlers = {
     this.harness.invalidateTitles();
     const newScope = this.scopeFor(conversationKey, created.sessionId, { message });
     const lines = [];
-    if (previous) {
+    if (recoverySession) {
+      lines.push('原会话已保留，可在 /workspace 中找回。上一条消息未重发。');
+    } else if (previous) {
       lines.push(isGroup ? '之前的会话已从本群解绑并归档。' : '之前的会话已归档，可在 /workspace 里切回。');
     }
     if (isGroup) {

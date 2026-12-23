@@ -17,7 +17,7 @@ import { partialElementOf } from '../../cards/stream/index.js';
 import { FEED_PIN_BUTTON_ELEMENT_ID } from '../../cards/stream/context.js';
 
 const CACHE_KEY = 'processNested';
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 6;
 
 function childrenOf(element: any): any[] {
   return Array.isArray(element?.elements) ? element.elements.filter((child: any) => child?.element_id) : [];
@@ -76,7 +76,7 @@ function snapshotOf(element: any) {
   };
 }
 
-function remember(state: any, element: any) {
+export function rememberProcessSlot(state: any, element: any) {
   const panel = panelOf(element) ?? element;
   state.pushed.panel = JSON.stringify(element);
   state.pushed.panelExpanded = panel.expanded;
@@ -174,14 +174,15 @@ export function syncProcessSlot(
       action: 'add_elements',
       params: { type: 'insert_before', target_element_id: target, elements: [element] },
     });
-    remember(state, element);
+    rememberProcessSlot(state, element);
     return undefined;
   }
 
   const previous = state.pushed?.[CACHE_KEY];
   if (state.panelState === 'uncertain' || !previous || previous.version !== CACHE_VERSION) {
-    fullPatch(actions, panelOf(element) ?? element);
-    remember(state, element);
+    // Older cards may still carry a static summary in this slot.
+    fullPatch(actions, element);
+    rememberProcessSlot(state, element);
     return undefined;
   }
 
@@ -202,6 +203,6 @@ export function syncProcessSlot(
 
   syncChildren(actions, panel, previous.children ?? {});
 
-  remember(state, element);
+  rememberProcessSlot(state, element);
   return undefined;
 }

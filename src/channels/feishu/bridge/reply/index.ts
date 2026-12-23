@@ -162,15 +162,9 @@ export class ReplyManager {
     /** Reply anchoring per conversation: the message a reply should hang off. */
     this.triggers = new Map<any, any>();
     /**
-     * The model last resolved for each conversation.
+     * Last model resolved for a conversation, valid only for the same bound session.
      *
-     * **Why it is remembered rather than re-resolved per turn.** The tail's model and its vendor icon
-     * come from an async lookup that ends in an image upload, and the terminal card is written when the
-     * turn ends — so a turn shorter than that lookup rendered its tail with no model on it at all. That
-     * is the 「尾部的模型有时候有有时候没有」 report: it depended on whether the vendor's icon was
-     * already uploaded, which a reload empties. Every card after the first in a conversation now starts
-     * knowing the answer, and the first one waits for it (bounded) in `finish`.
-     * @type {Map<string, {model: string, provider?: string, vendorIconKey?: string}>}
+     * @type {Map<string, {sessionId: string, selection: {model: string, provider?: string, vendorIconKey?: string}}>}
      */
     this.models = new Map<any, any>();
     /**
@@ -1334,6 +1328,7 @@ export class ReplyManager {
       (pending && trigger && pending.messageId === trigger.messageId ? pending : undefined);
     if (!queued?.attachments && attachments) this.pendingAttachments.delete(conversationKey);
 
+    const cached = this.models.get(conversationKey);
     const state = createReplyState({
       id: `r${replySeq}`,
       conversationKey,
@@ -1342,7 +1337,7 @@ export class ReplyManager {
       spinnerKey: this.spinner?.key,
       prompt: queued?.prompt ?? trigger?.text,
       attachments,
-      model: this.models.get(conversationKey),
+      model: cached && cached.sessionId === sessionId ? cached.selection : undefined,
       config: this.config,
       clientType: trigger?.clientType,
     });
@@ -1470,6 +1465,7 @@ export class ReplyManager {
     // **Any data-bearing event is also an adopted card's frame.** The grace below is stood down by
     // hearing from the Harness at all, and reasoning/status deltas are exactly that: a model that is
     // thinking or emitting a tool call is a turn that is running, even between tool results.
+    state.lastProgressAt = Date.now();
     if (state.adoptedAt) state.adoptedFrames += 1;
     if (!state.timer) return;
     const now = Date.now();
@@ -2264,6 +2260,15 @@ export class ReplyManager {
     const wasWaitingBehindTurn = Boolean(state.awaitingTurn || (state.turnsAhead ?? 0) > 0);
     state.awaitingTurn = false;
     state.turnStarted = true;
+    state.phase = undefined;
+    state.setupPhase = undefined;
+    // A rolled-over card can receive frames from the preceding turn before this one starts.
+    if (wasWaitingBehindTurn && state.latency) {
+      for (const key of ['setupAt', 'adapterReadyAt', 'firstToolAt', 'firstOutputAt', 'firstTextAt']) {
+        delete state.latency[key];
+      }
+    }
+    state.lastProgressAt = Date.now();
     if (typeof state.queuedTurns === 'number' && state.queuedTurns > 0) {
       state.queuedTurns -= 1;
       state.turnsAhead = Math.min(state.turnsAhead ?? 0, state.queuedTurns);

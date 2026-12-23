@@ -301,7 +301,7 @@ await test('the inline prompt sits above the status bar, and a rewrite keeps it'
   const live = streamingCard(state);
   assertCardIsLegal(live, 'streaming card with a prompt');
   const ids = blocksOf(live).map((element) => element.element_id);
-  assert.deepEqual(ids, ['answer', 'hitl_prompt', 'progress'], 'between the answer and the status bar');
+  assert.deepEqual(ids, ['process_slot', 'answer', 'hitl_prompt', 'progress'], 'between the answer and the status bar');
 
   const final = finalizedCard({ ...state, running: false, outcome: 'success', tail: [] });
   assertCardIsLegal(final, 'finalized card with a prompt');
@@ -336,7 +336,7 @@ await test('a prompt is inserted into the live card, then replaced by one line',
   assert.ok(JSON.stringify(frame).includes('"action":"approve#'), 'with the approval in it');
   assert.deepEqual(
     blocksOf(card).map((element) => element.element_id ?? element.tag),
-    ['hitl_prompt', 'progress'],
+    ['process_slot', 'hitl_prompt', 'progress'],
     'and it was inserted above the status bar',
   );
 
@@ -345,7 +345,11 @@ await test('a prompt is inserted into the live card, then replaced by one line',
   const settled = elementOf(cardkit.cards.get(cardId), 'hitl_prompt');
   assert.ok(JSON.stringify(settled).includes('已通过审批'), 'and is replaced by its trace');
   assert.ok(!JSON.stringify(settled).includes('approve#'), 'with the buttons gone');
-  assert.equal(blocksOf(card).length, 2, 'one element in, one element out — no pile of cards');
+  assert.deepEqual(
+    blocksOf(cardkit.cards.get(cardId)).map(element => element.element_id),
+    ['process_slot', 'hitl_prompt', 'progress'],
+    'settling leaves a single trace between the pin row and the status bar',
+  );
 });
 
 await test("a question's form travels beside the frame, because a column cannot hold it", async () => {
@@ -384,7 +388,7 @@ await test("a question's form travels beside the frame, because a column cannot 
   assert.equal(await replies.showHitlPrompt(KEY, prompt), true, 'the prompt landed on the card');
   assert.deepEqual(
     blocksOf(cardkit.cards.get(cardId)).map((element) => element.element_id ?? element.tag),
-    ['hitl_prompt', 'question_form_body', 'progress'],
+    ['process_slot', 'hitl_prompt', 'question_form_body', 'progress'],
     'the form is a sibling of the frame, both above the status bar',
   );
 
@@ -396,7 +400,11 @@ await test("a question's form travels beside the frame, because a column cannot 
   assert.ok(settledFrame.includes('已回答'), 'and leaves one line behind');
   assert.ok(settledFrame.includes('方案 A'), 'carrying what was answered');
   assert.ok(!settledFrame.includes('"tag":"form"'), 'with nothing left to fill in');
-  assert.equal(blocksOf(card).length, 2, 'one element in, one element out — no pile of cards');
+  assert.deepEqual(
+    blocksOf(cardkit.cards.get(cardId)).map(element => element.element_id),
+    ['process_slot', 'hitl_prompt', 'progress'],
+    'settling leaves a single trace between the pin row and the status bar',
+  );
 });
 
 await test('a rejected write is not re-armed, so one refusal never becomes a write loop', async () => {
@@ -489,7 +497,7 @@ await test("a second question on the same card brings its own form", async () =>
   assert.ok(JSON.stringify(elementOf(card, 'question_form_body') ?? {}).includes('"t":"r2"'), 'with its own form');
   assert.deepEqual(
     blocksOf(card).map((element) => element.element_id ?? element.tag),
-    ['hitl_prompt', 'question_form_body', 'progress'],
+    ['process_slot', 'hitl_prompt', 'question_form_body', 'progress'],
     'one frame, one form',
   );
 });

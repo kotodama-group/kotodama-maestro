@@ -104,7 +104,10 @@ export const modelHandlers = {
     const defaults = catalog.default ?? this.harness.defaultModel(sessionId);
     const defaultModel = defaults?.model;
     const recommendedModel = catalog.recommendedModel;
-    const current = recommendedModel && modelInfo.model === 'default' ? recommendedModel : modelInfo.model ?? defaultModel;
+    // A catalog recommendation is never the session's selection, even before the first prompt.
+    const current = modelInfo.model === 'default' && recommendedModel
+      ? defaultModel || 'default'
+      : modelInfo.model ?? defaultModel;
     const currentEffort =
       modelInfo.reasoningEffort ?? extractModelEffort(current) ?? defaults?.reasoningEffort;
     const currentContext =

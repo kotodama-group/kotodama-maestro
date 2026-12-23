@@ -27,7 +27,7 @@ import { replyModeFor } from '../../../shared/config.js';
 import { resolveClientProfile } from '../client/profile.js';
 // The actionable half of a Feishu permission failure, pulled out before anything shortens the message.
 import { scopeGrantLink } from '../client/open-api/errors.js';
-import { formatEngineError } from '../../../engines/diagnostics.js';
+import { engineRecoveryCode, formatEngineError } from '../../../engines/diagnostics.js';
 import { isMentionPingText } from './mention-ping.js';
 
 /**
@@ -1122,6 +1122,7 @@ export class InboundBridge {
         }
         this.replies.finalize(conversationKey, {
           reason: 'error',
+          errorCode: engineRecoveryCode(error),
           errorText: describePromptFailure(error),
         });
         return;
