@@ -1,0 +1,71 @@
+{
+  "name": "kotodama-maestro",
+  "version": "0.13.0",
+  "private": true,
+  "type": "module",
+  "description": "Kotodama Maestro — a Feishu/Lark multi-agent gateway with ACP engines, streaming cards, approvals, and no separate web control plane.",
+  "main": "index.js",
+  "bin": {
+    "kotodama-maestro": "./bin/gateway.js"
+  },
+  "exports": {
+    ".": {
+      "default": "./index.js"
+    },
+    "./gateway": {
+      "default": "./dist/gateway/server.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "bin",
+    "dist",
+    "src",
+    "scripts",
+    "docs",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kotodama-group/kotodama-maestro.git"
+  },
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node bin/gateway.js",
+    "gateway": "node bin/gateway.js",
+    "bind": "node bin/gateway.js --bind",
+    "doctor": "node bin/gateway.js --doctor",
+    "uninstall": "node bin/gateway.js uninstall",
+    "test": "node scripts/test.mjs",
+    "preview": "node scripts/preview.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "audit": "node scripts/audit.mjs",
+    "perf": "node scripts/perf/bench.mjs",
+    "perf:latency": "node scripts/perf/latency.mjs",
+    "faults": "node scripts/perf/faults.mjs",
+    "check-move": "node scripts/check-move.mjs",
+    "asar": "node scripts/asar.mjs",
+    "check-api": "node scripts/check-api.mjs",
+    "release": "node scripts/release.mjs",
+    "release:patch": "node scripts/release.mjs --bump patch",
+    "test:serial": "node scripts/test.mjs -j 1"
+  },
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.94.0",
+    "@agentclientprotocol/codex-acp": "2.12.0",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@getpaseo/client": "^0.20.2",
+    "@larksuite/channel": "^0.7.1"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "5.9"
+  }
+}
