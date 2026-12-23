@@ -367,23 +367,26 @@ export function updateCard(info: any = {}) {
 
   const blockedByNode = Boolean(info.blockedByNode) && !completed && !restarting;
   const installing = Boolean(info.installing);
-  const statusHeadline = completed
-    ? `**${tone('sc_green', `● 已成功更新至 v${latestBuildId}`)}**`
-    : installing
-      ? `**${tone('sc_blue', `● 正在下载并校验更新包…`)}**`
-      : restarting
-        ? `**${tone('sc_blue', `● 正在平滑重启以激活 v${latestBuildId}…`)}**`
-        : blockedByNode
-          ? `**${tone('sc_yellow', `● 新版本 v${latestBuildId} 需要 Node.js ${plain(info.minNode || '22', 12)} 以上（当前 v${plain(info.nodeVersion || '', 16)}）`)}**`
-          : hasUpdate
-            ? `**${tone('sc_blue', `● 发现新版本 v${latestBuildId}`)}**`
-            : `**${tone('sc_green', `● 当前已是最新版本 v${currentBuildId}`)}**`;
+  const failure = plain(info.failure || '', 50);
+  const statusHeadline = failure
+    ? `**${tone('sc_red', `● ${failure}`)}**`
+    : completed
+      ? `**${tone('sc_green', `● 已成功更新至 v${latestBuildId}`)}**`
+      : installing
+        ? `**${tone('sc_blue', `● 正在下载并校验更新包…`)}**`
+        : restarting
+          ? `**${tone('sc_blue', `● 正在平滑重启以激活 v${latestBuildId}…`)}**`
+          : blockedByNode
+            ? `**${tone('sc_yellow', `● 新版本 v${latestBuildId} 需要 Node.js ${plain(info.minNode || '22', 12)} 以上（当前 v${plain(info.nodeVersion || '', 16)}）`)}**`
+            : hasUpdate
+              ? `**${tone('sc_blue', `● 发现新版本 v${latestBuildId}`)}**`
+              : `**${tone('sc_green', `● 当前已是最新版本 v${currentBuildId}`)}**`;
 
   const summaryLines: any[] = [
     md(statusHeadline, { size: 'normal' }),
     md(
       muted(
-        `当前版本：v${currentBuildId}  ·  远端最新：v${latestBuildId}${info.publishedAt ? `  ·  发布于 ${plain(info.publishedAt.slice(0, 19).replace('T', ' '), 24)}` : ''}`,
+        `当前版本：v${currentBuildId}  ·  ${failure ? '目标版本' : '远端最新'}：v${latestBuildId}${info.publishedAt ? `  ·  发布于 ${plain(info.publishedAt.slice(0, 19).replace('T', ' '), 24)}` : ''}`,
       ),
       { size: 'notation' },
     ),
@@ -420,7 +423,7 @@ export function updateCard(info: any = {}) {
 
   elements.push(
     panel(summaryLines, {
-      border: hasUpdate || restarting ? 'sc_blue' : completed ? 'sc_green' : blockedByNode ? 'sc_yellow' : undefined,
+      border: failure ? 'sc_red' : hasUpdate || restarting ? 'sc_blue' : completed ? 'sc_green' : blockedByNode ? 'sc_yellow' : undefined,
     }),
   );
 
@@ -435,7 +438,7 @@ export function updateCard(info: any = {}) {
         ? []
         : [
             callbackChip(
-              hasUpdate ? `立即更新到 v${latestBuildId}` : '重新拉取并热重载',
+              failure ? '重试更新' : hasUpdate ? `立即更新到 v${latestBuildId}` : '重新拉取并热重载',
               withNonce({ action: ACTION_UPDATE, op: UPDATE_RUN, ...scopeOf(scope) }),
               {
                 variant: hasUpdate ? 'primary' : 'secondary',
@@ -475,7 +478,7 @@ export function updateCard(info: any = {}) {
   return themedCard({
     pill: {
       text: 'UPDATE',
-      color: restarting || hasUpdate ? 'sc_blue' : 'sc_green',
+      color: failure ? 'sc_red' : restarting || hasUpdate ? 'sc_blue' : 'sc_green',
     },
     pillActions: [
       menuBackChip(scope),
@@ -490,13 +493,13 @@ export function updateCard(info: any = {}) {
           ]),
       panelCloseChip(scope),
     ],
-    title: completed
+    title: failure || (completed
       ? `网关已更新至 v${latestBuildId}`
       : installing
         ? '正在下载并安装网关更新…'
         : restarting
           ? `正在更新至 v${latestBuildId}`
-          : '网关版本管理',
+          : '网关版本管理'),
     subtitle: completed
       ? '新版本 Worker 已完成平滑接力，多引擎（DeepSeek Harness / Cursor / Claude Code / Kiro / Codex / Qoder）与飞书长连接就绪'
       : '支持 GitHub Release 在线热升级与自动更新',

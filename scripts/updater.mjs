@@ -14,7 +14,7 @@ const { checkForUpdate, confirmPendingPackageUpdate, performUpdate, readPendingP
 const { ReloadSupervisor } = await import('../dist/gateway/supervisor.js');
 const plat = `${process.platform}-${process.arch}`;
 const root = mkdtempSync(join(tmpdir(), 'swap-'));
-const mkApp = (dir, ver, entry = 'process.exit(0)\n') => {
+const mkApp = (dir, ver, entry = "console.log('[HMR-VERIFY] OK')\n") => {
   mkdirSync(join(dir, 'bin'), { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: ver }));
   writeFileSync(join(dir, 'bin', 'gateway.js'), entry);
@@ -96,6 +96,14 @@ function packageFixture(dir, version) {
 
 const releaseBaseUrl = 'https://x.invalid';
 {
+  const silent = join(root, 'silent');
+  mkApp(silent, '3.0.0', 'process.exit(0)');
+  const before = readFileSync(join(app, 'package.json'), 'utf8');
+  await assert.rejects(performUpdate({ releaseBaseUrl, appDir: app, stateDir, fetchImpl: packageFixture(silent, '3.0.0') }), /预检/);
+  assert.equal(readFileSync(join(app, 'package.json'), 'utf8'), before);
+  assert.equal(readPendingPackageUpdate(app), undefined);
+}
+{
   const incomplete = join(root, 'incomplete');
   mkdirSync(incomplete, { recursive: true });
   writeFileSync(join(incomplete, 'package.json'), JSON.stringify({ version: '3.0.0' }));
@@ -141,7 +149,11 @@ const releaseBaseUrl = 'https://x.invalid';
   const entry = (version, crash) => `
     const { appendFileSync } = require('node:fs');
     const dep = require('../node_modules/fixture-dependency/value.cjs');
-    if (process.argv.some((arg) => arg.startsWith('--verify'))) process.exit(dep === ${JSON.stringify(version)} ? 0 : 1);
+    if (process.argv.some((arg) => arg.startsWith('--verify'))) {
+      if (dep !== ${JSON.stringify(version)}) process.exit(1);
+      console.log('[HMR-VERIFY] OK');
+      return;
+    }
     if (process.env.KOTODAMA_MAESTRO_SUPERVISOR_CONFIRMS_UPDATES !== '1') process.exit(1);
     appendFileSync(${JSON.stringify(bootLog)}, ${JSON.stringify(`${version}:`)} + dep + '\\n');
     if (dep !== ${JSON.stringify(version)}) process.exit(1);

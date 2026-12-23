@@ -721,6 +721,7 @@ export const turnHandlers = {
           chatId: targetChatId,
           fromBuildId: outcome.fromBuildId,
           toBuildId: outcome.toBuildId,
+          toSha256: outcome.toSha256,
           notes: outcome.notes,
         }).catch((error) => {
           this.log.warn('无法记录热更新卡片', { error: String(error?.message ?? error) });

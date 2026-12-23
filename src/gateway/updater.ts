@@ -8,7 +8,7 @@
  *    running pre-flight verification (`--verify`), and atomically swapping `<state>/app`
  *    with rollback backup `<state>/app.bak`.
  * 3. Persisting & consuming `pending-update-card.json` so a Feishu `/update` card is updated in
- *    place to "更新成功" once the new worker finishes restarting.
+ *    place with the confirmed running version or a rollback notice.
  *
  * @module gateway/updater
  */
@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { DEFAULT_STATE_DIR, isTlsCertificateError } from './bootstrap.js';
+import { verificationCompleted } from './verification.js';
 import { nodeUpgradeSteps } from '../engines/detector.js';
 
 const execFileAsync = promisify(execFile);
@@ -251,6 +252,16 @@ async function resolveLocalGitCommit(appDir = ROOT_DIR) {
   }
 }
 
+/** Compare a running checkout and an installed package using the same build ID as the updater. */
+export async function resolveLocalVersionInfo(appDir = ROOT_DIR) {
+  const local = getLocalVersionInfo(appDir);
+  if (!local.commit && local.installMode === 'git') {
+    local.commit = await resolveLocalGitCommit(appDir);
+    local.buildId = local.commit ? `${local.version}+${local.commit}` : local.version;
+  }
+  return local;
+}
+
 /**
  * Check remote `latest.json` for a newer release or newer commit.
  *
@@ -267,11 +278,7 @@ export async function checkForUpdate(options: any = {}) {
   const timeoutMs = options.timeoutMs ?? 6_000;
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
 
-  const local = getLocalVersionInfo(appDir);
-  if (!local.commit && local.installMode === 'git') {
-    local.commit = await resolveLocalGitCommit(appDir);
-    local.buildId = local.commit ? `${local.version}+${local.commit}` : local.version;
-  }
+  const local = await resolveLocalVersionInfo(appDir);
 
   const latestUrl = `${baseUrl}/latest.json?t=${Date.now()}`;
   try {
@@ -551,12 +558,16 @@ export async function performUpdate(options: any = {}) {
     );
 
     const verifyScript = join(stagingDir, 'bin', 'gateway.js');
-    await execFileAsync(process.execPath, [verifyScript, '--verify-light'], {
+    const verification = await execFileAsync(process.execPath, [verifyScript, '--verify-light'], {
       cwd: stagingDir,
       timeout: 30_000,
       windowsHide: true,
       env: { ...process.env, NODE_ENV: 'production', FEISHU_VERIFY_LIGHT: '1' },
     });
+
+    if (!verificationCompleted(verification.stdout)) {
+      throw new Error('更新包预检未完成，已保留当前版本。');
+    }
 
     const stagedJournal = join(stagingDir, '.update-journal');
     const pending: PendingPackageUpdate = {
@@ -626,6 +637,7 @@ export async function performUpdate(options: any = {}) {
       mode: 'tarball',
       fromBuildId: check.currentBuildId,
       toBuildId: check.latestBuildId,
+      toSha256: actualSha256,
       toVersion: check.latestVersion,
       notes: check.notes,
     };
@@ -641,10 +653,10 @@ export async function performUpdate(options: any = {}) {
 
 /**
  * Save a pending Feishu card reference before triggering a self-update restart,
- * so the new worker can update that card to "已更新完成" immediately upon reconnecting.
+ * so the new worker can report the activation result after startup confirmation.
  *
  * @param {string} stateDir
- * @param {{ messageId?: string, chatId?: string, fromBuildId: string, toBuildId: string, notes?: string, autoTriggered?: boolean }} record
+ * @param {{ messageId?: string, chatId?: string, fromBuildId: string, toBuildId: string, toSha256?: string, notes?: string, autoTriggered?: boolean, checkDate?: string }} record
  */
 export async function savePendingUpdateCard(stateDir = DEFAULT_STATE_DIR, record) {
   if (!record?.messageId && !record?.chatId) return;
@@ -661,7 +673,7 @@ export async function savePendingUpdateCard(stateDir = DEFAULT_STATE_DIR, record
  * Read `pending-update-card.json` without deleting it unless it is corrupted or expired (> 10 minutes).
  *
  * @param {string} [stateDir]
- * @returns {Promise<{ messageId?: string, chatId?: string, fromBuildId: string, toBuildId: string, notes?: string, autoTriggered?: boolean, savedAt: number } | null>}
+ * @returns {Promise<{ messageId?: string, chatId?: string, fromBuildId: string, toBuildId: string, toSha256?: string, notes?: string, autoTriggered?: boolean, checkDate?: string, savedAt: number } | null>}
  */
 export async function peekPendingUpdateCard(stateDir = DEFAULT_STATE_DIR) {
   const file = join(stateDir, PENDING_UPDATE_CARD_FILE);
@@ -698,7 +710,7 @@ export async function clearPendingUpdateCard(stateDir = DEFAULT_STATE_DIR) {
  * Consume and delete `pending-update-card.json` if present and recent (< 10 minutes).
  *
  * @param {string} [stateDir]
- * @returns {Promise<{ messageId?: string, chatId?: string, fromBuildId: string, toBuildId: string, notes?: string, autoTriggered?: boolean, savedAt: number } | null>}
+ * @returns {Promise<{ messageId?: string, chatId?: string, fromBuildId: string, toBuildId: string, toSha256?: string, notes?: string, autoTriggered?: boolean, checkDate?: string, savedAt: number } | null>}
  */
 export async function consumePendingUpdateCard(stateDir = DEFAULT_STATE_DIR) {
   const parsed = await peekPendingUpdateCard(stateDir);
