@@ -1,4 +1,9 @@
-# Kotodama Maestro
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/maestro-dark.svg">
+    <img src="docs/brand/maestro-light.svg" width="364" alt="Kotodama Maestro">
+  </picture>
+</h1>
 
 > `kotodama-maestro` ｜ 多智能体 Agent Harness Runtime · 当前接入飞书
 
@@ -7,6 +12,8 @@ Kotodama Maestro 是一个多智能体 Agent Harness Runtime。它把自然语�
 目前，它已经实现为一个飞书多智能体网关：单聊和群聊是交互入口，没有独立 Web 控制台，会话、引擎、模型、审批和文件都走飞书消息与互动卡片。飞书是现阶段接入的渠道，而不是项目的边界；后续会扩展到钉钉、企业微信、微信、Telegram 等交流软件，并复用同一套 Runtime、引擎编排和会话能力。
 
 ## 名字的由来
+
+项目标志里的言灵戴着领结，举起指挥棒。可下载[项目头像](docs/brand/kotodama-maestro.png)、[矢量图](docs/brand/kotodama-maestro.svg)和[各尺寸图标](docs/brand/icons)。
 
 **Kotodama（言霊、ことだま）** 是日语里的“言灵”，意为语言本身所寄宿的灵性与力量。日本古代信仰认为，词语、名字和声音并不只是中性的符号，它们携带着能够影响现实的力量；说出口的话，会让某种意图在现实中发生作用。
 

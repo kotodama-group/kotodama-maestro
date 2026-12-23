@@ -27,6 +27,7 @@ import { COMMANDS } from '../dist/channels/feishu/commands/parser.js';
 import { ReplyManager } from '../dist/channels/feishu/bridge/reply/index.js';
 import { resolveConfig } from '../dist/shared/config.js';
 import { codexActivityIconPng } from '../dist/shared/assets/codex-activity-icons.js';
+import { MAESTRO_FAVICON } from '../dist/shared/assets/maestro.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.argv[2] ?? join(ROOT, 'docs', 'card-preview.html');
@@ -908,7 +909,8 @@ export function page(cards) {
     .join('\n');
 
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>飞书卡片预览 · kotodama-maestro</title><style>${CSS}</style></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>飞书卡片预览 · Kotodama Maestro</title>
+<link rel="icon" type="image/png" href="${MAESTRO_FAVICON}"><style>${CSS}</style></head>
 <body>
 <header class="page">
   <h1>飞书卡片预览台</h1>

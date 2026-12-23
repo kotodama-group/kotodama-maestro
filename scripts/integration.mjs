@@ -1121,6 +1121,7 @@ await test('apply registers the bind routes when a web carrier is present', asyn
   await hop.handler({ url: `${BIND_PATH}/qr/stale-token`, headers: {} }, response);
   assert.equal(response.status, 410, 'an unknown token must not be forwarded anywhere');
   assert.ok(response.body.includes('链接已失效'));
+  assert.ok(response.body.includes('<link rel="icon" type="image/png" href="data:image/png;base64,'), 'the bind page carries its own icon offline');
   assert.ok(!response.body.includes('location.replace'), 'and it stays on screen instead of going blank');
 
   // The routes are unauthenticated, so another site in the user's browser must not drive them.

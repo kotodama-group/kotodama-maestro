@@ -11,6 +11,7 @@
  * @module src/channels/feishu/bind/routes
  */
 
+import { MAESTRO_FAVICON } from '../../../shared/assets/maestro.js';
 import { BIND_PATH } from './session.js';
 
 /** HTML-escape a value that goes into the hop page. */
@@ -92,6 +93,7 @@ function hopPage(url) {
   return `<!doctype html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>飞书应用创建</title>
+<link rel="icon" type="image/png" href="${MAESTRO_FAVICON}">
 <meta http-equiv="refresh" content="0;url=${safe}">
 <style>${PAGE_STYLE}</style></head>
 <body><div class="card"><h1>正在打开飞书</h1>
@@ -107,6 +109,7 @@ function hopPage(url) {
  */
 const EXPIRED_PAGE = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="${MAESTRO_FAVICON}">
 <title>链接已失效</title><style>${PAGE_STYLE}</style></head>
 <body><div class="card"><h1>链接已失效</h1>
 <p>二维码已过期，或已被新的绑定替换。请回到 Harness 设置页重新发起扫码绑定。</p></div>
