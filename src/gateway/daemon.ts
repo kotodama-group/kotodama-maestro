@@ -22,6 +22,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { AgentDetector } from '../engines/detector.js';
+import { removeDesktop } from './desktop.js';
 import { DEFAULT_STATE_DIR } from './bootstrap.js';
 import { ROOT_DIR } from './updater.js';
 import { loginShellPathDirs } from '../shared/binary-scan.js';
@@ -977,6 +978,7 @@ export async function uninstallDaemon(options: any = {}) {
         `It must be inside HOME and custom directories must contain a valid ${STATE_MARKER} marker.`,
     );
   }
+  if (paths.platform === process.platform) removeDesktop(paths.stateDir);
   await stopDaemon({ ...options, killAll: true });
 
   if (paths.platform === 'darwin') {

@@ -58,6 +58,7 @@ import {
   savePendingUpdateCard,
   triggerGatewayReload,
 } from './updater.js';
+import { installDesktop, removeDesktop, startupBanner } from './desktop.js';
 import { applyToolchainPath } from '../shared/toolchain.js';
 import { CLI_NAME, PRODUCT_NAME, readBrandEnv } from '../shared/brand.js';
 
@@ -1160,6 +1161,26 @@ export async function startGatewayCli(argv = process.argv.slice(2)) {
     process.exit(0);
   }
 
+  if (subcommand === 'desktop') {
+    try {
+      if (args.has('--remove')) {
+        removeDesktop(DEFAULT_STATE_DIR);
+        console.log('[ok] 已移除桌面入口');
+      } else {
+        installDesktop(DEFAULT_STATE_DIR);
+        console.log('[ok] 已请求打开桌面图标，退出图标不影响后台网关');
+      }
+    } catch (error) {
+      console.error('[error] 无法管理桌面图标', error.message);
+      process.exitCode = 1;
+    }
+    return undefined;
+  }
+  if (!isWorker && !isDoctor && !args.has('--json') && !args.has('--quiet') &&
+      ['', 'start', 'setup', 'init', 'bind', '--bind', '--no-watch'].includes(subcommand)) {
+    const banner = startupBanner(process.stdout.isTTY);
+    if (banner) console.log(banner);
+  }
   const server = new GatewayServer();
 
   // Daemon / setup / update CLI commands
@@ -1191,6 +1212,18 @@ export async function startGatewayCli(argv = process.argv.slice(2)) {
     console.log(`  - 守护服务文件    : ${daemonRes.servicePath}`);
     console.log(`  - 终端管理命令    : ${CLI_NAME} status | logs [triage] | update | restart | stop | uninstall`);
     console.log(`  - 换绑/绑定已有   : ${CLI_NAME} setup --bind [cli_xxxx]`);
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+      if (args.has('--desktop')) {
+        try {
+          installDesktop(server.stateDir);
+          console.log('  - 已打开桌面图标，退出图标不影响后台网关');
+        } catch (error) {
+          console.warn('[warn] 网关已安装，桌面图标未能启用', error.message);
+        }
+      } else {
+        console.log(`  - 可选桌面图标    : ${CLI_NAME} desktop`);
+      }
+    }
     console.log('  - 飞书内热更新    : 直接向机器人发送 /update');
     console.log('------------------------------------------------------------\n');
     if (daemonRes.warning) console.log(`[warn] ${daemonRes.warning}`);

@@ -16,7 +16,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -54,8 +54,19 @@ jobs:
           node-version: 22
       - run: node scripts/audit.mjs
 
+  windows-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the desktop shortcut and tray without showing them
+        shell: powershell
+        run: ./bin/desktop/tray.ps1 -StateDir $env:RUNNER_TEMP -Mode Check
+
   release:
-    needs: [test, audit]
+    permissions:
+      contents: write
+    needs: [test, audit, windows-desktop]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -71,17 +82,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Check main is still current
-        run: |
-          head="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
-            echo "main 已前进到 $head，跳过 ${GITHUB_SHA::7} 的发版"
-            exit 0
-          fi
       - name: Install dependencies
         run: npm ci --omit=optional --no-audit --no-fund
       - name: Build & publish release
+        id: package
         env:
           # release.mjs 往这里推 release 分支；用 GITHUB_TOKEN（仓库 Settings → Actions → Workflow permissions 需为读写）
           RELEASE_REMOTE_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
-        run: node scripts/release.mjs
+        run: node scripts/release.mjs --out-dir "$RUNNER_TEMP/maestro"
+      - name: Create version tag and GitHub Release from the same archive
+        if: steps.package.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/github-release.mjs "$RUNNER_TEMP/maestro" "$GITHUB_SHA" --publish

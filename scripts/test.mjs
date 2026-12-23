@@ -73,6 +73,7 @@ const JOBS = [
     'passthrough',
     'chat-context',
     'installer',
+    'distribution',
     'updater',
     'update-feedback',
     'environment',

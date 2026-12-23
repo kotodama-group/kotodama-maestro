@@ -7,7 +7,7 @@
  * sha256), and force-pushes them with `install.sh` / `install.ps1` to the `release` branch without
  * touching the working tree.
  *
- * **Why one package.** Everything in it is platform-independent JavaScript. The Claude and Codex
+ * **Why one package.** The Node runtime is shared. Optional desktop scripts use built-in OS frameworks. The Claude and Codex
  * programs are not bundled: they are npm *optional* dependencies (exactly those 14 packages), which
  * `npm ci --omit=optional` leaves out. The gateway uses the machine's own `claude` / `codex`, and the
  * `/env` card installs a missing one. So a Linux CI runner builds the package every platform runs.
@@ -25,6 +25,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -52,6 +53,8 @@ const RUNTIME_ITEMS = [
   'NOTICE',
   'install.sh',
   'install.ps1',
+  'docs/brand/icons/Maestro.icns',
+  'docs/brand/icons/favicon.ico',
 ];
 
 const DEV_ONLY_MODULES = new Set(['typescript', '@types']);
@@ -288,6 +291,13 @@ async function main() {
       }
     }
 
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      const main = git(['ls-remote', 'origin', 'refs/heads/main']).split('\t')[0];
+      if (!main || main !== git(['rev-parse', 'HEAD'])) {
+        console.log('[release] main 已变化，跳过发布');
+        return;
+      }
+    }
     console.log(`[release] 正在推送发布产物至远端 release 分支 (${redactUrl(remoteUrl)})...`);
     git(['init', '-q'], releaseDir);
     git(['checkout', '-q', '-b', 'release'], releaseDir);
@@ -317,11 +327,10 @@ async function main() {
       // The error message repeats the command line, which carries the token in CI
       throw new Error(`[release] git push failed: ${redactUrl(error?.message ?? error)}`);
     }
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'published=true\n');
     console.log(`[release] 已发布 v${buildId} 至 origin/release 分支`);
   } finally {
-    if (!customOutDir) {
-      rmSync(workDir, { recursive: true, force: true });
-    }
+    rmSync(workDir, { recursive: true, force: true });
   }
 }
 

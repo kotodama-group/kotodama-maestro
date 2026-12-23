@@ -17,7 +17,7 @@ APP_DIR="$STATE_DIR/app"
 BAK_DIR="$STATE_DIR/app.bak"
 BIN_DIR="$HOME/.local/bin"
 
-if [ -t 1 ]; then
+if [ -t 1 ] && [ -z "${NO_COLOR+x}" ] && [ "${TERM:-}" != dumb ]; then
   C_BOLD="\033[1m"
   C_DIM="\033[2m"
   C_GREEN="\033[32m"
@@ -423,6 +423,10 @@ uninstall_gateway() {
 
   # 1. macOS LaunchAgents
   if [ "$(uname -s)" = "Darwin" ]; then
+    local desktop_app="$STATE_DIR/Kotodama Maestro.app"
+    if [ "$(cat "$desktop_app/Contents/Resources/maestro-owner" 2>/dev/null || true)" = "group.kotodama.maestro.desktop" ]; then
+      rm -rf "$desktop_app"
+    fi
     local uid
     uid="$(id -u)"
     for label in "com.coldcen.kotodama-maestro"; do
@@ -495,7 +499,8 @@ main() {
     esac
   done
 
-  printf "\n${C_BOLD}Kotodama Maestro Installer${C_RESET}\n\n"
+  if [ -t 1 ]; then printf "\n${C_RED}✦${C_RESET} "; fi
+  printf "${C_BOLD}Kotodama Maestro Installer${C_RESET}\n\n"
 
   command -v curl >/dev/null 2>&1 || die "未找到 curl，请先安装 curl。"
   command -v tar  >/dev/null 2>&1 || die "未找到 tar，请先安装 tar。"

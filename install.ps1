@@ -461,6 +461,17 @@ if ($IsUninstall) {
     Write-Die "拒绝递归删除状态目录：目录必须位于 HOME 内，且自定义目录必须包含有效的 $StateMarkerName marker。"
   }
 
+  $Marker = Join-Path $StateDir '.maestro-tray'
+  if (Test-Path -LiteralPath $Marker -PathType Leaf) {
+    $Shortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Kotodama Maestro.lnk'
+    if (Test-Path -LiteralPath $Shortcut) {
+      $Link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
+      if ($Link.Arguments -eq (Get-Content -LiteralPath $Marker -Raw -Encoding UTF8).Trim() -and $Link.Arguments -like '*tray.ps1*') {
+        Remove-Item -LiteralPath $Shortcut
+      }
+    }
+    Remove-Item -LiteralPath $Marker
+  }
   Write-Step "停止并移除后台自启任务与进程"
   Remove-GatewayAutostart
   Stop-GatewayProcesses
@@ -502,7 +513,10 @@ if ($IsUninstall) {
 }
 
 Write-Host ""
-Write-Host "Kotodama Maestro Installer" -ForegroundColor White
+if (-not [Console]::IsOutputRedirected -and -not (Test-Path Env:NO_COLOR)) {
+  Write-Host "✦ " -NoNewline -ForegroundColor Red
+}
+Write-Host "Kotodama Maestro Installer"
 Write-Host ""
 
 $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kotodama-maestro-install-" + [System.Guid]::NewGuid().ToString("N"))

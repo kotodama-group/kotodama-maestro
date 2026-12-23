@@ -13,8 +13,6 @@ Kotodama Maestro 是一个多智能体 Agent Harness Runtime。它把自然语�
 
 ## 名字的由来
 
-项目标志里的言灵戴着领结，举起指挥棒。可下载[项目头像](docs/brand/kotodama-maestro.png)、[矢量图](docs/brand/kotodama-maestro.svg)和[各尺寸图标](docs/brand/icons)。
-
 **Kotodama（言霊、ことだま）** 是日语里的“言灵”，意为语言本身所寄宿的灵性与力量。日本古代信仰认为，词语、名字和声音并不只是中性的符号，它们携带着能够影响现实的力量；说出口的话，会让某种意图在现实中发生作用。
 
 这也是 Kotodama Maestro 的第一层含义。Agent Harness Runtime 的本质，是让“语言”变成“行动”：用户给出 prompt、指令与约束，runtime 把这些词句编排成一群 agent 的实际行为。它不只是一个承载 agent 的容器，更像是让语言的力量真正“显灵”的场域。
@@ -91,6 +89,14 @@ kotodama-maestro restart
 kotodama-maestro stop
 kotodama-maestro uninstall      # 去掉服务；加 --keep-data 保留状态目录
 ```
+
+### 桌面图标（可选）
+
+运行 `kotodama-maestro desktop`，或在首次配置时运行 `kotodama-maestro setup --desktop`。macOS 会打开带 Dock 和菜单栏图标的应用，可在 Dock 里选择「保留在程序坞」。Windows 会创建桌面快捷方式并显示系统托盘图标。
+
+点击菜单栏图标或右键单击托盘图标，可打开日志和数据目录。退出图标不影响后台网关。下次可从程序坞、桌面快捷方式或同一条命令打开。运行 `kotodama-maestro desktop --remove` 可移除桌面入口。
+
+### 从源码运行
 
 在本仓库开发时：
 
@@ -240,11 +246,15 @@ npm run check-api
 npm run preview   # 生成本地卡片预览 docs/card-preview.html
 ```
 
-`main` 是主分支，改动从 `main` 拉分支，提 PR 合并。GitHub Actions（`.github/workflows/ci.yml`）在 PR 上跑 `npm test`；合并进 `main` 后再跑一遍测试，然后执行 `scripts/release.mjs`，把安装包和 `latest.json` 推到 `release` 分支，客户端据此提示更新。
+`main` 是主分支，改动从 `main` 拉分支，提 PR 合并。GitHub Actions（`.github/workflows/ci.yml`）在 PR 上跑 `npm test`；合并进 `main` 后再跑一遍测试，然后执行 `scripts/release.mjs`，把安装包和 `latest.json` 推到 `release` 分支，客户端据此提示更新。新版本还会自动创建指向该提交的 Tag 和 [GitHub Release](https://github.com/kotodama-group/kotodama-maestro/releases)，附上同一份安装包。已有 Tag 不会被覆盖。发版说明优先读取 `docs/releases/v<版本号>.md`，缺省时采用提交摘要。
 
-发布产物只有 `kotodama-maestro.tar.gz` 一个，约 16 MB，macOS、Linux、Windows 都用这一个包。包里不打 Claude 和 Codex 的程序，它们在 npm 里是可选依赖，打包时用 `--omit=optional` 去掉。网关会使用本机已安装的 `claude` / `codex`；没有装的，可以在 `/env` 卡片里安装。
+发布产物只有 `kotodama-maestro.tar.gz` 一个，macOS、Linux、Windows 都用这一个包。包里不打 Claude 和 Codex 的程序，它们在 npm 里是可选依赖，打包时用 `--omit=optional` 去掉。网关会使用本机已安装的 `claude` / `codex`；没有装的，可以在 `/env` 卡片里安装。
 
 本地只打包、不推送：`node scripts/release.mjs --no-push --out-dir /tmp/release`。
+
+## 品牌素材
+
+项目标志里的言灵戴着领结，举起指挥棒。可下载[项目头像](docs/brand/kotodama-maestro.png)、[矢量图](docs/brand/kotodama-maestro.svg)和[各尺寸图标](docs/brand/icons)。
 
 ## 许可证
 
