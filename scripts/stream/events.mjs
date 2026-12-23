@@ -1419,7 +1419,8 @@ await test('thinking chain split: one-line pre-tool narration streams into nativ
   );
   assert.ok(!finalAnswer.includes('现在我修改 src/hub.js'), 'the one-line narration never reaches the answer body');
   assert.equal(elementOf(finalCard, 'chain_box'), undefined, 'no legacy chain_box on final answer card');
-  assert.equal(elementOf(finalCard, stream.PROCESS_ELEMENT_ID), undefined, 'no legacy process panel on final answer card');
+  assert.deepEqual(elementOf(finalCard, stream.PROCESS_ELEMENT_ID).elements.map(el => el.element_id), ['process_timing'],
+    'native CoT owns the narration and tool details');
   const allCotEvents = openApi.eventsFor();
   assert.ok(
     allCotEvents.some(

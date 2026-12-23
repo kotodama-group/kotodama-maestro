@@ -755,7 +755,7 @@ export function terminalFooterElement(state) {
   return finishElements(state).find((element) => element?.element_id === 'finish_bar');
 }
 
-/** Keep the pin and status controls visible from the start. Add details when activity arrives. */
+/** Mount the process fold, pin and status controls together from the start. */
 export function initialCard(state) {
   const header = reasoningPanelForState(state);
   return {
@@ -858,7 +858,7 @@ export function streamingCard(state) {
   };
 }
 
-/** A conversation always has the compact pin row, even without expandable details. */
+/** A conversation always has a process fold, even without tool calls. */
 export function hasPanelContent(state) {
   return Boolean(reasoningPanelForState(state));
 }

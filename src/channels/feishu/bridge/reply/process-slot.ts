@@ -17,7 +17,7 @@ import { partialElementOf } from '../../cards/stream/index.js';
 import { FEED_PIN_BUTTON_ELEMENT_ID } from '../../cards/stream/context.js';
 
 const CACHE_KEY = 'processNested';
-const CACHE_VERSION = 5;
+const CACHE_VERSION = 6;
 
 function childrenOf(element: any): any[] {
   return Array.isArray(element?.elements) ? element.elements.filter((child: any) => child?.element_id) : [];
@@ -45,10 +45,6 @@ function panelOf(element: any): any {
   return findElement(element, (candidate) => candidate?.tag === 'collapsible_panel' && candidate?.element_id === 'process');
 }
 
-function summaryOf(element: any): any {
-  return findElement(element, (candidate) => candidate?.element_id === 'process_summary');
-}
-
 function pinOf(element: any): any {
   return findElement(element, (candidate) => candidate?.element_id === FEED_PIN_BUTTON_ELEMENT_ID);
 }
@@ -71,10 +67,9 @@ function childEntry(child: any) {
 }
 
 function snapshotOf(element: any) {
-  const panel = panelOf(element) ?? summaryOf(element) ?? element;
+  const panel = panelOf(element) ?? element;
   return {
     version: CACHE_VERSION,
-    compact: panel.tag !== 'collapsible_panel',
     outer: JSON.stringify(without(panel, ['elements', 'expanded'])),
     pin: JSON.stringify(pinOf(element) ?? null),
     children: Object.fromEntries(childrenOf(panel).map((child) => [child.element_id, childEntry(child)])),
@@ -82,7 +77,7 @@ function snapshotOf(element: any) {
 }
 
 export function rememberProcessSlot(state: any, element: any) {
-  const panel = panelOf(element) ?? summaryOf(element) ?? element;
+  const panel = panelOf(element) ?? element;
   state.pushed.panel = JSON.stringify(element);
   state.pushed.panelExpanded = panel.expanded;
   state.pushed[CACHE_KEY] = snapshotOf(element);
@@ -184,15 +179,14 @@ export function syncProcessSlot(
   }
 
   const previous = state.pushed?.[CACHE_KEY];
-  const compact = !panelOf(element);
-  if (state.panelState === 'uncertain' || !previous || previous.version !== CACHE_VERSION || compact !== previous.compact) {
-    // Swap the contents of the stable row only when the compact label becomes a fold or vice versa.
+  if (state.panelState === 'uncertain' || !previous || previous.version !== CACHE_VERSION) {
+    // Older cards may still carry a static summary in this slot.
     fullPatch(actions, element);
     rememberProcessSlot(state, element);
     return undefined;
   }
 
-  const panel = panelOf(element) ?? summaryOf(element) ?? element;
+  const panel = panelOf(element) ?? element;
   const outer = JSON.stringify(without(panel, ['elements', 'expanded']));
   if (outer !== previous.outer) {
     actions.push({

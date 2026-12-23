@@ -1589,8 +1589,10 @@ export abstract class AcpSessionEngine {
         if (!record._firstPromptHead && queuedEntry.text) {
           record._firstPromptHead = sanitizeModelSessionTitle(queuedEntry.text) || queuedEntry.text.slice(0, 60);
         }
+        const client = this.liveClient(sessionId);
+        const ready = record.acpReady && client?.isAlive() && client.bootId === record.acpBootId;
         this.emitEvent(sessionId, record, 'turn/phase', {
-          phase: record.adapterSessionId && !record.acpReady ? 'restoring' : 'preparing',
+          phase: !record.adapterSessionId ? 'creating' : ready ? 'preparing' : 'restoring',
         });
         await this.prewarming?.get(sessionId);
         const adapter = await this.ensureAdapterSession(record);

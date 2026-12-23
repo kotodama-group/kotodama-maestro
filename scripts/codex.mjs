@@ -540,7 +540,7 @@ assert.match(turn.replyText, /Codex 已收到/);
 assert.equal(approvals.length, 1);
 assert.equal(approvals[0].sessionId, created.sessionId);
 assert.equal(approvals[0].toolName, 'bash');
-assert.ok(events.some((event) => event.type === 'turn/phase' && event.data.phase === 'waiting'));
+assert.deepEqual(events.filter(event => event.type === 'turn/phase').map(event => event.data.phase), ['creating', 'waiting']);
 assert.equal(events.some((event) => event.type === 'turn/start' && event.data?.engine === 'codex'), true);
 
 const fastSelection = await engine.selectModel(created.sessionId, { model: 'gpt-5.4', reasoningEffort: 'high', fast: true });
@@ -607,6 +607,7 @@ assert.equal(savedSession.model, nextModel);
 assert.equal(savedSession.pendingModel, nextModel, 'retain the choice for the next adapter boot');
 assert.equal(rpc.length, rpcAfterRecycle, 'a cold selection does not start a new adapter');
 const recycledTurn = await (await engine.prompt({ sessionId: created.sessionId, text: '回收之后再跑一轮' })).done;
+assert.deepEqual(events.filter(event => event.type === 'turn/phase').slice(-2).map(event => event.data.phase), ['restoring', 'waiting']);
 const resumedRpc = rpc.slice(rpcAfterRecycle);
 const loadAt = resumedRpc.findIndex((msg) => msg.method === 'session/load');
 const applyAt = resumedRpc.findIndex(

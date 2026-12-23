@@ -2266,6 +2266,13 @@ export class ReplyManager {
     state.awaitingTurn = false;
     state.turnStarted = true;
     state.phase = undefined;
+    state.setupPhase = undefined;
+    // A rolled-over card can receive frames from the preceding turn before this one starts.
+    if (wasWaitingBehindTurn && state.latency) {
+      for (const key of ['setupAt', 'adapterReadyAt', 'firstToolAt', 'firstOutputAt', 'firstTextAt']) {
+        delete state.latency[key];
+      }
+    }
     state.lastProgressAt = Date.now();
     if (typeof state.queuedTurns === 'number' && state.queuedTurns > 0) {
       state.queuedTurns -= 1;

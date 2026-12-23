@@ -1018,12 +1018,14 @@ await test('dispose never throws, whatever state a card is in', async () => {
   assert.equal(replies.active.size, 0);
 });
 
-await test('the agent panel can be switched off by configuration', async () => {
+await test('turning off process details leaves only the stage and tool summary', async () => {
   const { replies, cardkit } = createReplies({ processPanel: false });
   replies.ensure({ conversationKey: KEY, sessionId: 'session-a' });
   replies.toolStarted(KEY, { name: 'read' });
   await settle();
-  assert.equal(elementOf(cardkit.cardFor(), panel.PROCESS_ELEMENT_ID), undefined);
+  const fold = elementOf(cardkit.cardFor(), panel.PROCESS_ELEMENT_ID);
+  assert.deepEqual(fold.elements.map(el => el.element_id), ['process_timing']);
+  assert.match(fold.elements[0].content, /1 次工具调用/);
 });
 
 // ── smoothness ─────────────────────────────────────────────────────────────────────

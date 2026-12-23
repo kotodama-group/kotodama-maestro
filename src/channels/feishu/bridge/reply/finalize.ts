@@ -18,7 +18,7 @@ import { deliverAnswerImages, prepareAnswerImages, sendPreparedAnswerImages, str
 import { finishCodeBlockPatches } from './chain.js';
 import { cardContext, statusText, viewOf } from './render.js';
 import { deliverableFiles, tailElements } from './tail.js';
-import { latencyReport } from './latency.js';
+import { latencyReport, markLatency } from './latency.js';
 import { engineOfSession } from '../../../../engines/catalog.js';
 import { isServerInternalError } from './outcome.js';
 import { syncProcessSlot } from './process-slot.js';
@@ -171,6 +171,7 @@ export const replyFinalizeMethods = {
       clearTimeout(state.cotCardOpenTimer);
       state.cotCardOpenTimer = undefined;
     }
+    markLatency(state, 'turnEndedAt');
     state.running = false;
     if (state.answer.trim()) state.panelExpanded = false;
     // What the turn cost, for the closing line of the terminal card: without one a finished reply just

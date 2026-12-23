@@ -13,7 +13,7 @@ import { sessionsHandlers } from '../dist/channels/feishu/commands/handlers/sess
 import { dirBrowserCard } from '../dist/channels/feishu/cards/picker/sessions.js';
 import { readAction } from '../dist/channels/feishu/cards/design/actions.js';
 import { OutboundBridge } from '../dist/channels/feishu/bridge/outbound.js';
-import { statusText } from '../dist/channels/feishu/bridge/reply/render.js';
+import { statusText, viewOf } from '../dist/channels/feishu/bridge/reply/render.js';
 import { createReplies, KEY, settle, elementOf, assertCardIsLegal, extractText, actionValues } from './stream/harness.mjs';
 
 const missing = { message: 'Internal error', data: { details: 'This chat uses model provider “deepseek”, which is no longer configured. Restore this provider’s configuration to continue.' } };
@@ -171,7 +171,9 @@ test('a late model lookup cannot cross a session switch or overwrite a newer han
   await settle();
 });
 
-test('a direct reply keeps a compact pin row without an empty expander, also when native details are enabled', () => {
+const panelText = element => extractText({ body: { elements: [element] } });
+
+test('a direct reply has a collapsed process panel with a pin and an explicit empty tool state', () => {
   for (const flags of [{}, { showPanel: false }, { cotDelivered: true }, { thinkingWindow: '> 想' }]) {
     const card = finalizedCard({ ...scope, ...flags, outcome: 'success', answer: 'hello', elapsedMs: 8100 });
     assertCardIsLegal(card);
@@ -179,11 +181,14 @@ test('a direct reply keeps a compact pin row without an empty expander, also whe
     assert.ok(header);
     assert.match(JSON.stringify(header), /pin_outlined/);
     assert.match(JSON.stringify(header), /8 秒/);
-    assert.doesNotMatch(JSON.stringify(header), /collapsible_panel/);
+    const panel = elementOf(card, 'process');
+    assert.equal(panel?.tag, 'collapsible_panel');
+    assert.equal(panel.expanded, false);
+    assert.match(panelText(panel), /无工具调用/);
   }
 });
 
-test('first tool replaces the compact row in place and later ticks preserve the open fold', () => {
+test('first tool replaces only the empty state, preserving the client-owned expansion', () => {
   const state = { ...scope, elapsedMs: 2000, pushed: {}, panelState: 'absent' };
   const sync = () => {
     const actions = [];
@@ -192,11 +197,65 @@ test('first tool replaces the compact row in place and later ticks preserve the 
   };
   assert.equal(sync()[0]?.action, 'add_elements');
   state.elapsedMs += 1000;
-  assert.equal(sync()[0]?.params?.element_id, 'process_summary');
+  assert.equal(sync()[0]?.params?.element_id, 'process');
   state.tools = [{ name: 'bash', args: { command: 'ls' }, status: 'running' }];
-  assert.equal(sync()[0]?.params?.element_id, 'process_slot');
+  const changes = sync();
+  assert.doesNotMatch(JSON.stringify(changes), /"element_id":"process_slot"/);
+  assert.doesNotMatch(panelText(reasoningPanelForState(state)), /无工具调用/);
   state.elapsedMs += 4000;
   assert.doesNotMatch(JSON.stringify(sync()), /"expanded"/);
+});
+
+test('the process drawer separates setup and wait time, and stops the wait at the first output or tool', () => {
+  for (const [phase, label] of [['creating', '新建会话'], ['restoring', '恢复会话'], ['preparing', '准备会话']]) {
+    const state = { ...scope, running: false, setupPhase: phase, tools: [], interactions: [], answer: 'OK',
+      latency: { setupAt: 1000, adapterReadyAt: 6390, firstOutputAt: 35412, turnEndedAt: 49000 } };
+    const render = () => panelText(reasoningPanelForState(viewOf(state)));
+    assert.ok(render().includes(label));
+    assert.match(render(), /5 秒/);
+    assert.match(render(), /等待模型响应.*29 秒/);
+    state.latency.firstToolAt = 9390;
+    state.tools = [{ name: 'read', status: 'done' }];
+    assert.match(render(), /等待模型响应.*3 秒/);
+    assert.doesNotMatch(render(), /无工具调用/);
+    delete state.latency.adapterReadyAt;
+    assert.doesNotMatch(render(), /等待模型响应/);
+  }
+});
+
+test('the same open process panel updates from session creation to reply without a tool', async () => {
+  const { replies, cardkit } = createReplies();
+  const state = replies.ensure(scope);
+  const bridge = new OutboundBridge({ replies, router: { conversationFor: () => KEY }, log: { warn() {}, debug() {} } });
+  const phase = name => bridge.onSessionEvent({ id: scope.sessionId }, { type: 'turn/phase', data: { phase: name } });
+  await phase('creating');
+  await settle();
+  const panel = () => elementOf(cardkit.cardFor(), 'process');
+  assert.equal(panel()?.expanded, false);
+  assert.match(panelText(panel()), /正在新建会话/);
+  panel().expanded = true;
+  await phase('waiting');
+  await settle();
+  assert.match(panelText(panel()), /新建会话.*\n.*正在等待模型响应/);
+  replies.appendText(KEY, 'OK');
+  replies.finalize(KEY, { reason: 'completed' });
+  await state.finishPromise;
+  await settle();
+  assert.equal(panel().expanded, true);
+  assert.match(panelText(panel()), /无工具调用/);
+  assert.match(panelText(panel()), /等待模型响应/);
+  assert.doesNotMatch(panelText(panel()), /正在/);
+});
+
+test('reported effort belongs to each session and cannot bleed through the model catalog', () => {
+  const engine = new CodexEngine();
+  engine.discoveredModels = [{ id: 'same', reasoning: { defaultEffort: 'medium' } }];
+  const one = { liveModel: 'same' }, two = { liveModel: 'same' };
+  engine.ingestConfigOptions([{ id: 'reasoning_effort', currentValue: 'high', options: [{ value: 'high' }] }], one);
+  engine.ingestConfigOptions([{ id: 'reasoning_effort', currentValue: 'low' }], two);
+  assert.equal(engine.resolveSessionModelSummary(one).reasoningEffort, 'high');
+  assert.equal(engine.resolveSessionModelSummary(two).reasoningEffort, 'low');
+  assert.equal(one.reasoningEffort, undefined, 'reporting must not change the user selection');
 });
 
 test('idle warnings count from real activity and stay out of approval waits', () => {

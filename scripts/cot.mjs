@@ -460,7 +460,8 @@ await test('direct trivial answer with zero CoT content recalls empty CoT placeh
   assert.equal(cardkit.created.length, 1, 'pure answer card was sent');
   const card = cardkit.cardFor();
   assert.equal(elementOf(card, ANSWER_ELEMENT_ID)?.content, '你好！有什么可以帮你？');
-  assert.equal(elementOf(card, PROCESS_ELEMENT_ID), undefined);
+  assert.equal(elementOf(card, PROCESS_ELEMENT_ID).expanded, false);
+  assert.match(elementOf(card, 'process_timing').content, /无工具调用/);
 });
 
 await test('createMessageCot failure degrades seamlessly to streaming reply card without losing the answer', async () => {
@@ -556,7 +557,8 @@ await test('answer card preserves code_changes outline box while CoT holds detai
 
   const card = cardkit.cardFor();
   assert.ok(elementOf(card, CODE_CHANGES_ELEMENT_ID), 'code_changes outline box MUST remain on the answer card');
-  assert.equal(elementOf(card, PROCESS_ELEMENT_ID), undefined, 'no legacy process panel on answer card');
+  assert.deepEqual(elementOf(card, PROCESS_ELEMENT_ID).elements.map(el => el.element_id), ['process_timing'],
+    'the compact summary does not duplicate native tool output');
 
   const cotEvents = openApi.eventsFor();
   assert.ok(

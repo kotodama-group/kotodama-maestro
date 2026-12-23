@@ -19,7 +19,7 @@
  * @module src/channels/feishu/bridge/reply/latency
  */
 
-export type LatencyMark = 'feedbackAt' | 'admittedAt' | 'adapterReadyAt' | 'firstOutputAt' | 'firstTextAt';
+export type LatencyMark = 'feedbackAt' | 'admittedAt' | 'setupAt' | 'adapterReadyAt' | 'firstToolAt' | 'turnEndedAt' | 'firstOutputAt' | 'firstTextAt';
 
 /** Record `mark` on `state` unless it is already set. */
 export function markLatency(state: any, mark: LatencyMark, at = Date.now()): void {

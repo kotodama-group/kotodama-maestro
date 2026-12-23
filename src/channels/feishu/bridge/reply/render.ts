@@ -180,6 +180,7 @@ function activityStatus(state) {
   if (state.answer) return progressLine(state, '正在生成回答');
   if (state.thinkingText || state.tools?.length) return progressLine(state, phrase);
   switch (state.phase) {
+    case 'creating': return progressLine(state, '正在新建会话');
     case 'restoring': return progressLine(state, '正在恢复会话');
     case 'preparing': return progressLine(state, '正在准备会话');
     case 'waiting': return progressLine(state, '正在等待模型响应');
@@ -345,6 +346,8 @@ export function viewOf(state) {
     thoughts: Array.isArray(state.thoughts) ? state.thoughts.slice(-8) : [],
     interactions: state.interactions ?? [],
     startedAt: state.startedAt,
+    setupPhase: state.setupPhase,
+    latency: state.latency,
     detailMarkdown:
       state.showPanel === false || state.cot || state.cotDelivered ? '' : String(state.detail ?? ''),
     timingMarkdown:
@@ -390,10 +393,12 @@ export function viewOf(state) {
   };
 }
 
-/** The initial compact process row and live controls. */
+/** The initial process fold and live controls. */
 export function renderInitial(state) {
   return initialCard({
     startedAt: state.startedAt,
+    setupPhase: state.setupPhase,
+    latency: state.latency,
     prompt: state.prefaceOnly ? undefined : state.prompt,
     trigger: state.prefaceOnly ? undefined : state.trigger,
     attachments: state.prefaceOnly ? undefined : state.attachments,

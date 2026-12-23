@@ -84,7 +84,7 @@ await test('a card cannot exceed CardKit\'s five-table ceiling, however much mar
   assert.ok(countTables(String(extractText(card))) <= MAX_TABLES_PER_CARD, 'and none is smuggled in through the panel');
 });
 
-await test('the card opens with a compact pin row and a status bar', () => {
+await test('the card opens with a collapsed process panel, a pin and a status bar', () => {
   const card = stream.initialCard({ statusText: '正在思考…', scope: { conversationKey: KEY } });
   assertCardIsLegal(card, 'initial');
   assert.deepEqual(
@@ -92,6 +92,8 @@ await test('the card opens with a compact pin row and a status bar', () => {
     ['process_slot', stream.PROGRESS_ELEMENT_ID],
     'a compact row without blank boxes',
   );
+  assert.equal(elementOf(card, stream.PROCESS_ELEMENT_ID).expanded, false);
+  assert.match(elementOf(card, 'process_timing').content, /尚无工具调用/);
   assert.equal(card.config.streaming_mode, true, 'and it is already in streaming mode');
   assert.deepEqual(card.config.style.color, CARD_STYLE_COLORS);
 });
@@ -708,7 +710,9 @@ await test('the first answer keeps the card pure while native CoT tracks steps a
   assert.ok(events.some((e) => (e.type === 'TOOL_CALL_START' || e.type === 'TOOL_CALL_CHUNK') && String(e.content.title ?? '').includes('lib/a.ts')));
   const card = cardkit.cardFor();
   assert.equal(elementOf(card, 'chain_box'), undefined, 'no legacy chain_box on answer card');
-  assert.equal(elementOf(card, stream.PROCESS_ELEMENT_ID), undefined, 'no legacy process panel on answer card');
+  assert.deepEqual(elementOf(card, stream.PROCESS_ELEMENT_ID).elements.map(el => el.element_id), ['process_timing']);
+  assert.match(elementOf(card, 'process_timing').content, /1 次工具调用/);
+  assert.doesNotMatch(JSON.stringify(elementOf(card, stream.PROCESS_ELEMENT_ID)), /lib\/a\.ts|先做这一步/);
   assert.ok(elementOf(card, stream.ANSWER_ELEMENT_ID)?.content.includes('开始回答了'), 'the pure answer is on the card');
 });
 
@@ -1311,7 +1315,9 @@ await test('the first answer keeps the card pure while native CoT tracks steps a
   assert.ok(events.some((e) => (e.type === 'TOOL_CALL_START' || e.type === 'TOOL_CALL_CHUNK') && String(e.content.title ?? '').includes('lib/a.ts')));
   const card = cardkit.cardFor();
   assert.equal(elementOf(card, 'chain_box'), undefined, 'no legacy chain_box on answer card');
-  assert.equal(elementOf(card, stream.PROCESS_ELEMENT_ID), undefined, 'no legacy process panel on answer card');
+  assert.deepEqual(elementOf(card, stream.PROCESS_ELEMENT_ID).elements.map(el => el.element_id), ['process_timing']);
+  assert.match(elementOf(card, 'process_timing').content, /1 次工具调用/);
+  assert.doesNotMatch(JSON.stringify(elementOf(card, stream.PROCESS_ELEMENT_ID)), /lib\/a\.ts|先做这一步/);
   assert.ok(elementOf(card, stream.ANSWER_ELEMENT_ID)?.content.includes('开始回答了'), 'the pure answer is on the card');
 });
 

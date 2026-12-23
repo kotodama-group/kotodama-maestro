@@ -591,6 +591,7 @@ export const replyFrameMethods = {
   toolStarted(this: any, conversationKey, { name, args, callId }: any) {
     const state = this.active.get(conversationKey);
     if (!state || state.finished) return;
+    markLatency(state, 'firstToolAt');
     if (state.cotCardOpenTimer) {
       clearTimeout(state.cotCardOpenTimer);
       state.cotCardOpenTimer = undefined;
@@ -763,7 +764,11 @@ export const replyFrameMethods = {
     if (!state || state.finished) return;
     state.phase = phase;
     state.lastProgressAt = Date.now();
-    if (phase === 'waiting') markLatency(state, 'adapterReadyAt');
+    if (phase === 'creating' || phase === 'restoring' || phase === 'preparing') {
+      state.setupPhase = phase;
+      markLatency(state, 'setupAt', state.lastProgressAt);
+    }
+    if (phase === 'waiting') markLatency(state, 'adapterReadyAt', state.lastProgressAt);
     dirty(this, state);
   },
 
