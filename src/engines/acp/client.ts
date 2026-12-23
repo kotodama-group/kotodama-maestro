@@ -246,7 +246,7 @@ export class AcpClient {
       'initialize',
       {
         protocolVersion: 1,
-        clientInfo: { name: PRODUCT_PACKAGE, version: '0.13.1' },
+        clientInfo: { name: PRODUCT_PACKAGE, version: '0.13.2' },
         capabilities: {},
         clientCapabilities: mergedClientCapabilities,
       },
