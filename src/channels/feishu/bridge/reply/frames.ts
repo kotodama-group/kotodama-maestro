@@ -757,8 +757,18 @@ export const replyFrameMethods = {
     dirty(this, state);
   },
 
-  /** A model attempt that failed and is being retried, so a pause has an explanation. */
+  /** Adapter progress, even before the first content event. */
+  notePhase(this: any, conversationKey, phase) {
+    const state = this.active.get(conversationKey);
+    if (!state || state.finished) return;
+    state.phase = phase;
+    state.lastProgressAt = Date.now();
+    if (phase === 'waiting') markLatency(state, 'adapterReadyAt');
+    dirty(this, state);
+  },
+
   noteRetry(this: any, conversationKey, reason) {
+    this.notePhase(conversationKey, 'retrying');
     const state = this.active.get(conversationKey);
     if (!state || state.finished) return;
     const text = String(reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 90);
@@ -801,12 +811,14 @@ export const replyFrameMethods = {
    * @param {Promise<{model: string, provider?: string, vendorIconKey?: string}|undefined>} task
    */
   trackModel(this: any, conversationKey, task) {
+    const state = this.active.get(conversationKey);
     const pending = Promise.resolve(task)
       .then((model) => {
         if (!model?.model) return undefined;
-        this.models.set(conversationKey, model);
-        // A live card takes it as soon as it lands — the terminal one is handled by `settleModel`.
+        // An icon upload can finish after a rebind or after the real model was confirmed.
         const live = this.active.get(conversationKey);
+        if (state?.modelPending !== pending || (live && live.modelPending !== pending)) return undefined;
+        this.models.set(conversationKey, { sessionId: state.sessionId, ...model });
         if (live && !live.finished) {
           live.model = model;
           arm(this, live);
@@ -822,8 +834,10 @@ export const replyFrameMethods = {
         });
         return undefined;
       });
-    const state = this.active.get(conversationKey);
-    if (state) state.modelPending = pending;
+    if (state) {
+      state.modelPending = pending;
+      state.model = undefined;
+    }
     return pending;
   },
 

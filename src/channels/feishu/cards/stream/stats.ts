@@ -117,7 +117,7 @@ export function replyStatsLine(totals, options: any = {}) {
   }
 
   const percent = contextPercent(totals.contextTokens, totals.contextWindow);
-  if (percent !== undefined) parts.push(isMobile ? `Ctx ${percent}%` : `上下文 ${percent}%`);
+  if (percent !== undefined) parts.push(`上下文 ${percent}%`);
 
   if (isMobile && parts.length === 0 && rate !== undefined) {
     parts.push(`${rate} tok/s`);

@@ -21,7 +21,7 @@
 
 import { ACTION_RETRY } from '../cards/stream/recovery.js';
 import { engineOfSession } from '../../../engines/catalog.js';
-import { formatEngineError } from '../../../engines/diagnostics.js';
+import { engineRecoveryCode, formatEngineError } from '../../../engines/diagnostics.js';
 import {
   ACTION_APPROVE,
   ACTION_APPROVE_SESSION,
@@ -325,6 +325,7 @@ export class CardActionRouter {
         if (opened) {
           this.replies?.finalize?.(boundKey, {
             reason: 'error',
+            errorCode: engineRecoveryCode(error),
             errorText: formatEngineError(error, { engine: engineOfSession(sessionId) }),
           });
         }

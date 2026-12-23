@@ -14,6 +14,27 @@ function engineLabel(engine?: string): string {
   return engineMeta(engine)?.name || '当前引擎';
 }
 
+/** ACP may wrap the server's error in data.details; imported sessions add a cause. */
+export function missingModelProvider(error: any): string | undefined {
+  for (const err of [error, error?.cause]) {
+    const data = err?.data;
+    const provider = data?.type === 'modelProviderNotConfigured'
+      ? data.modelProvider
+      : [err?.message, data?.details, data?.message, data]
+          .filter((value) => typeof value === 'string')
+          .map((value) => value.match(/This chat uses model provider [“"']([^”"']+)[”"'], which is no longer configured/i)?.[1])
+          .find(Boolean);
+    if (data?.type === 'modelProviderNotConfigured' || provider) {
+      return typeof provider === 'string' && /^[\w.-]{1,60}$/.test(provider) ? provider : '';
+    }
+  }
+  return undefined;
+}
+
+export function engineRecoveryCode(error: unknown) {
+  return missingModelProvider(error) !== undefined ? 'modelProviderNotConfigured' : undefined;
+}
+
 function rawErrorParts(error: unknown): { code: string; message: string; combined: string } {
   const errObj: any = error && typeof error === 'object' ? error : undefined;
   const code = [errObj?.code, errObj?.data?.reason, errObj?.data?.code]
@@ -127,7 +148,24 @@ export function formatEngineError(
   error: unknown,
   context: { engine?: EngineId | string; model?: string } = {},
 ): string {
-  const { message, combined } = rawErrorParts(error);
+  const raw = rawErrorParts(error);
+  const missingProvider = missingModelProvider(error);
+  if (missingProvider !== undefined) {
+    const name = missingProvider.toLowerCase() === 'deepseek' ? 'DeepSeek' : missingProvider;
+    return [
+      '无法继续这段会话',
+      '当前配置中找不到这段会话使用的模型服务商' + (name ? '「' + name + '」' : '') + '。',
+      '恢复原服务商配置后可继续。也可用当前配置新建会话，旧记录保留，新会话不会自动带入原上下文。',
+    ].join('\n');
+  }
+  // Use only a known diagnostic code from ACP details. Never echo the nested payload.
+  const internal = /^(?:internal error|codex encountered an internal error)\.?$/i.test(raw.message);
+  const details = (error as any)?.data?.details;
+  const signals = internal ? raw.code + ' ' + (typeof details === 'string' ? details : '') : '';
+  const known = signals.match(/\b(?:insufficient_quota|insufficient balance|credit balance is too low|402|context_length_exceeded|model_not_found|invalid_api_key|ETIMEDOUT|ENOTFOUND|rate_limit_exceeded|429|401|502|503|504)\b/gi);
+  if (internal && !known) return '本次请求未能完成，原因暂时未知。请稍后重试，若仍失败，请发送 /env 自检。';
+  const message = known ? known.join(' ') : raw.message;
+  const combined = known ? message : raw.combined;
   if (!combined) return '本次回复未能完成，请点击下方「重试」或发送 /env 自检。';
   if (message.startsWith('无法继续历史会话。')) return message;
 
@@ -249,8 +287,11 @@ export function formatEngineError(
   }
 
   // 8. Rate limit / quota / billing errors (429 / 402 / insufficient balance)
+  if (/insufficient_quota|insufficient balance|credit balance is too low|spend limit|\b402\b/i.test(combined)) {
+    return label + ' 账户额度不足或已达消费上限。请检查服务商账户的余额和用量限制，或发送 /engine 切换引擎。';
+  }
   if (
-    /\b429\b|rate_limit|too many requests|quota exceeded|insufficient_quota|insufficient balance|credit balance is too low|usage limit|spend limit|\b402\b|billing/i.test(
+    /\b429\b|rate_limit|too many requests|quota exceeded|usage limit|billing/i.test(
       combined,
     )
   ) {
@@ -259,7 +300,7 @@ export function formatEngineError(
       return message;
     }
     return [
-      `${label} 触发请求限流或账户额度不足`,
+      `${label} 触发请求限流或用量限制`,
       '解决办法：稍等片刻点击下方「重试」，或发送 /model 切换其他模型、发送 /engine 切换其他引擎继续使用。',
       `原始信息：${compactRawExcerpt(message, 120)}`,
     ].join('\n');

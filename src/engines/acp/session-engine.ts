@@ -30,7 +30,7 @@ import { instanceToken, writeAtomically } from '../../shared/atomic-write.js';
 import { isIntermediateReplyProse } from '../../shared/prose.js';
 import { isPlaceholderTitle, sanitizeModelSessionTitle, waitForModelSessionTitle } from '../../shared/session-title.js';
 import { resolveDefaultWorkspacePath, resolveStateDir } from '../../shared/store.js';
-import { formatEngineError, historyResumeError, isEngineAuthError } from '../diagnostics.js';
+import { engineRecoveryCode, formatEngineError, historyResumeError, isEngineAuthError } from '../diagnostics.js';
 import { AcpClient } from './client.js';
 import { askInSideSession, canFork, recentExchangesText, SIDE_QUESTION_TIMEOUT_MS, type SideAnswer } from '../shared/side-question.js';
 import { FEISHU_SYSTEM_PROMPT, isSlashCommandText, promptBlocksOf, promptTextOf, withHint } from './prompt.js';
@@ -1214,6 +1214,7 @@ export abstract class AcpSessionEngine {
         if (created) return { created, resumed: true };
       } catch (error: any) {
         const message = String(error?.message ?? error);
+        if (engineRecoveryCode(error)) throw error;
         const missingMethod = error?.code === -32601 || /method not found|unknown method/i.test(message);
         if (missingMethod) {
           try {
@@ -1225,7 +1226,7 @@ export abstract class AcpSessionEngine {
             });
             if (created) return { created, resumed: true };
           } catch (resumeError) {
-            if (record.external) throw resumeError;
+            if (record.external || engineRecoveryCode(resumeError)) throw resumeError;
             record.adapterSessionId = undefined;
           }
         } else {
@@ -1588,6 +1589,9 @@ export abstract class AcpSessionEngine {
         if (!record._firstPromptHead && queuedEntry.text) {
           record._firstPromptHead = sanitizeModelSessionTitle(queuedEntry.text) || queuedEntry.text.slice(0, 60);
         }
+        this.emitEvent(sessionId, record, 'turn/phase', {
+          phase: record.adapterSessionId && !record.acpReady ? 'restoring' : 'preparing',
+        });
         await this.prewarming?.get(sessionId);
         const adapter = await this.ensureAdapterSession(record);
         await this.beforePromptSend(record, active, adapter);
@@ -1598,6 +1602,7 @@ export abstract class AcpSessionEngine {
         const promptBlocks = record.feishuHintSent || isSlashCommand ? queuedEntry.blocks : withHint(queuedEntry.blocks);
         if (!isSlashCommand) record.feishuHintSent = true;
         active.promptInFlight = true;
+        this.emitEvent(sessionId, record, 'turn/phase', { phase: 'waiting' });
         const result = await adapter.client.sessionPrompt({
           sessionId: adapter.rawId,
           prompt: promptBlocks,
@@ -1644,7 +1649,8 @@ export abstract class AcpSessionEngine {
         if (active.fullText.trim()) {
           this.emitChunk(sessionId, active, { type: 'text-delta', text: '\n\n> _（生成中途中断，详见下方错误提示）_' });
         }
-        endTurn({ kind: 'error', message, error: { message } });
+        const code = engineRecoveryCode(error);
+        endTurn({ kind: 'error', message, error: { message, ...(code ? { code } : {}) } });
         await this.persist();
         const status = this.spec.errorStatus ?? 'error';
         return status === 'failed' ? { turnId, status, error: message } : { turnId, status, replyText: message };

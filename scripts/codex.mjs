@@ -270,6 +270,13 @@ function mockSpawn() {
         continue;
       }
       if (msg.method === 'session/load') {
+        if (msg.params.sessionId === 'provider-gone') {
+          send({ jsonrpc: '2.0', id: msg.id, error: {
+            code: -32603, message: 'Internal error',
+            data: { details: 'This chat uses model provider “deepseek”, which is no longer configured.' },
+          } });
+          continue;
+        }
         // A recycled adapter answers the reload the real one does: same session id, same options.
         send({
           jsonrpc: '2.0',
@@ -513,7 +520,7 @@ assert.deepEqual(
   ['gpt-6.2-sol'],
   'fetchModelCatalog reads the CLI catalog before answering, so a new model is visible on this open',
 );
-assert.equal(cliCatalog.default.model, 'gpt-6.2-sol');
+assert.equal(cliCatalog.default.model, 'default', 'a recommendation does not prove a configured default');
 assert.equal(cliCatalog.recommendedModel, 'gpt-6.2-sol');
 assert.equal(cliRecycles, 1, 'a changed catalog recycles the live ACP clients with it');
 await cliEngine.fetchModelCatalog();
@@ -533,6 +540,7 @@ assert.match(turn.replyText, /Codex 已收到/);
 assert.equal(approvals.length, 1);
 assert.equal(approvals[0].sessionId, created.sessionId);
 assert.equal(approvals[0].toolName, 'bash');
+assert.ok(events.some((event) => event.type === 'turn/phase' && event.data.phase === 'waiting'));
 assert.equal(events.some((event) => event.type === 'turn/start' && event.data?.engine === 'codex'), true);
 
 const fastSelection = await engine.selectModel(created.sessionId, { model: 'gpt-5.4', reasoningEffort: 'high', fast: true });
@@ -1155,6 +1163,15 @@ assert.ok(
     rmSync(histRoot, { recursive: true, force: true });
   }
 }
+
+// The ACP error must survive history wrapping without a new session or replay.
+const old = await engine.create({ cwd: root, adapterSessionId: 'provider-gone' });
+const start = rpc.length;
+await (await engine.prompt({ sessionId: old.sessionId, text: 'resume' })).done;
+const failure = events.filter(event => event.type === 'turn/end').at(-1).data.reason.error;
+assert.equal(failure.code, 'modelProviderNotConfigured');
+assert.match(failure.message, /DeepSeek/);
+assert.ok(!rpc.slice(start).some(msg => ['session/new', 'session/prompt'].includes(msg.method)));
 
 engine.dispose();
 rmSync(root, { recursive: true, force: true });

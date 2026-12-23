@@ -522,7 +522,7 @@ await test('dual-mode /workspace, directory browser card, mkdir form, and simpli
     });
     assertCardIsLegal(dirCard, 'dirBrowserCard');
     assert.ok(countTags(dirCard) <= 175 && Buffer.byteLength(JSON.stringify(dirCard), 'utf8') <= 28672);
-    assert.ok(cardText(dirCard).includes('当前目录：'), 'renders directory browser header');
+    assert.ok(cardText(dirCard).includes('目录预览'), 'renders directory browser header');
     assert.ok(JSON.stringify(dirCard).includes('"token":"folder_outlined"'), 'directory browser renders native folder icon');
 
     // 3. Create new folder via mkdir_form and preview it

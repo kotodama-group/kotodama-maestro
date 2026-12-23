@@ -20,7 +20,7 @@
  */
 
 import { engineOfSession } from '../../../engines/catalog.js';
-import { formatEngineError, formatModelApplyWarning } from '../../../engines/diagnostics.js';
+import { engineRecoveryCode, formatEngineError, formatModelApplyWarning } from '../../../engines/diagnostics.js';
 import { vendorOf } from '../cards/design/vendor.js';
 // The one tool-label table, shared with the process panel's rows and the card's status line.
 import { activityOf } from '../cards/stream/toolview.js';
@@ -193,6 +193,7 @@ export class OutboundBridge {
         if (opened) {
           this.replies?.finalize?.(conversationKey, {
             reason: 'error',
+            errorCode: engineRecoveryCode(error),
             errorText: formatEngineError(error, { engine: payload?.engine ?? engineOfSession(sessionId) }),
           });
         }
@@ -277,8 +278,9 @@ export class OutboundBridge {
     const task = (async () => {
       const selection = await this.models?.(sessionId);
       if (!selection?.model) return undefined;
+      if (selection.model === 'default') return { model: '模型待确认' };
       const vendor = vendorOf(selection.model, selection.provider);
-      const vendorIconKey = await this.icons?.keyFor(vendor);
+      const vendorIconKey = await Promise.resolve(this.icons?.keyFor(vendor)).catch(() => undefined);
       return {
         model: selection.model,
         provider: selection.provider,
@@ -734,6 +736,7 @@ export class OutboundBridge {
         this.replies.finalize(conversationKey, {
           reason: kind,
           errorText,
+          errorCode: failure?.code,
           turnEnd: true,
           preserveQueue: Boolean(event.data?.reason?.preserveQueue),
         });
@@ -784,6 +787,15 @@ export class OutboundBridge {
         }
         return;
       }
+      case 'turn/phase':
+        this.replies.notePhase?.(conversationKey, event.data?.phase);
+        if (event.data?.phase !== 'waiting') return;
+        // Session loading and applyLiveConfig can change the model after turn/start.
+        void this.noteModel(conversationKey, sessionId).catch(() => {});
+        return;
+      case 'model/confirmed':
+        void this.noteModel(conversationKey, sessionId).catch(() => {});
+        return;
       case 'model/apply-failed': {
         // The turn still runs on whatever model the process already had. The card has to say so;
         // the gateway log is not where the reader is looking.

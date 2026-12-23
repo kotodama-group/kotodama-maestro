@@ -902,7 +902,8 @@ export function modelPickerCard(input) {
     panelCloseChip(scope),
   );
 
-  const cleanCurrent = cleanModelDisplayName(currentModelObj?.name || current);
+  const pending = current === 'default' && !currentModelObj && Boolean(input.recommendedModel);
+  const cleanCurrent = pending ? '模型待确认' : cleanModelDisplayName(currentModelObj?.name || current);
   const effortHeaderLabel = formatEffortLabel(activeEffort);
   const contextHeaderLabel = activeContext
     ? formatContextLabel(activeContext)
@@ -929,7 +930,7 @@ export function modelPickerCard(input) {
       ? { text: `思考: ${effortHeaderLabel}`, color: 'sc_purple' }
       : contextHeaderLabel
         ? { text: `上下文: ${contextHeaderLabel}`, color: 'sc_purple' }
-        : current
+        : current && !pending
           ? { text: '当前', color: 'sc_green' }
           : undefined,
     subtitle:

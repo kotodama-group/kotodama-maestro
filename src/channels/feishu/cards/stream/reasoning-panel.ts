@@ -9,6 +9,7 @@
 import { sanitizeFeishuCardMarkdown } from '../../../../shared/render.js';
 import { processPanelElement } from '../process/index.js';
 import { formatElapsed } from '../process/shared.js';
+import { md, muted } from '../design/primitives.js';
 import { feedPinButton } from './context.js';
 import { operationGroupElement, operationGroups, toolCallCount } from './operation-groups.js';
 
@@ -107,8 +108,8 @@ function briefStepsOf(state: any, reasoningSource: string): string[] {
   return briefs.slice(-maxSteps);
 }
 
-/** Build the card's process panel, or undefined when this turn has no process to show. */
-export function reasoningPanelForState(state: any) {
+/** Only the details depend on activity or the selected presentation mode. */
+function processDetails(state: any) {
   if (state?.showPanel === false || state?.cot || state?.cotDelivered) return undefined;
   // Native CoT owns raw reasoning in its opt-in mode. In the default card mode we retain only
   // explicit safety warnings and represent the work through normalized activity instead.
@@ -133,7 +134,7 @@ export function reasoningPanelForState(state: any) {
   });
   // A turn with only hidden reasoning still keeps the compact "思考过程 · 用时" header (and its pin
   // action), but its body carries no raw model prose.
-  if (!reasoningSource && warnings.length === 0 && !detail && !timing && groups.length === 0) return undefined;
+  if (!briefSteps.length && !warnings.length && !detail && !timing && !groups.length) return undefined;
   // The process fold is collapsed by default on every turn. Feishu owns the click state after it
   // is inserted, and the live patch path deliberately never re-sends `expanded`.
   const expanded = state?.panelExpanded === true;
@@ -162,8 +163,20 @@ export function reasoningPanelForState(state: any) {
     }),
     margin: '0px',
   };
+  return panel;
+}
+
+/** Keep pinning independent of tool use, including native CoT and direct replies. */
+export function reasoningPanelForState(state: any) {
   const conversationKey = state?.conversationKey ?? state?.scope?.conversationKey;
-  if (!conversationKey) return panel;
+  const details = processDetails(state);
+  if (!conversationKey) return details;
+  const elapsed = elapsedLabelOf(state);
+  const label = elapsed ? '思考过程 · ' + (state.running === false ? '用时 ' : '') + elapsed : '思考过程';
+  const panel = details ?? {
+    ...md(muted(label), { size: 'notation', margin: '0px' }),
+    element_id: 'process_summary',
+  };
   return {
     tag: 'column_set',
     element_id: PROCESS_SLOT_ELEMENT_ID,

@@ -52,7 +52,7 @@ export const replyFinalizeMethods = {
    * a third of them by `turn/end`, and the terminal card would then reveal the rest in one jump,
    * which is exactly the "no streaming" behaviour the pump exists to remove.
    */
-  finalize(this: any, conversationKey, /** @type {{reason?: any, errorText?: any, turnEnd?: any, preserveQueue?: boolean}} */ { reason, errorText, turnEnd, preserveQueue = false }: any = {}) {
+  finalize(this: any, conversationKey, /** @type {{reason?: any, errorText?: any, turnEnd?: any, preserveQueue?: boolean}} */ { reason, errorText, errorCode, turnEnd, preserveQueue = false }: any = {}) {
     const state = this.active.get(conversationKey);
     if (!state) return;
     // **The end of a turn this card does not own is not its end.** A card opened under a message that
@@ -141,6 +141,7 @@ export const replyFinalizeMethods = {
     const closingKey = state.id || `${conversationKey}#${Date.now()}`;
     state.closingKey = closingKey;
     this.closing.set(closingKey, state);
+    if (errorCode) state.errorCode = errorCode;
     if (errorText) state.errorText = String(errorText).slice(0, 900);
     if (state.pushTimer) {
       clearTimeout(state.pushTimer);

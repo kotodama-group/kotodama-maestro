@@ -58,6 +58,7 @@ const JOBS = [
   { name: 'cot', args: ['scripts/cot.mjs'] },
   { name: 'thought-translate', args: ['scripts/thought-translate.mjs'] },
   ...[
+    'session-ux',
     'smoke',
     'daemon-name',
     'inbound',

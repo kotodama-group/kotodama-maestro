@@ -9,6 +9,7 @@
  * - `feishuLagMs`   Feishu's own delivery delay: the message's `create_time` to our receipt.
  * - `feedbackMs`    The first thing the bot put in the chat for this message (CoT bubble or card).
  * - `admittedMs`    The prompt was handed to the engine.
+ * - `adapterReadyMs` The adapter finished loading the session and can submit the prompt.
  * - `firstOutputMs` The engine's first reasoning or answer delta.
  * - `firstTextMs`   The first answer text on screen.
  * - `totalMs`       The terminal card was written.
@@ -18,7 +19,7 @@
  * @module src/channels/feishu/bridge/reply/latency
  */
 
-export type LatencyMark = 'feedbackAt' | 'admittedAt' | 'firstOutputAt' | 'firstTextAt';
+export type LatencyMark = 'feedbackAt' | 'admittedAt' | 'adapterReadyAt' | 'firstOutputAt' | 'firstTextAt';
 
 /** Record `mark` on `state` unless it is already set. */
 export function markLatency(state: any, mark: LatencyMark, at = Date.now()): void {
@@ -41,6 +42,7 @@ export function latencyReport(state: any, now = Date.now()): Record<string, any>
     feishuLagMs: created > 0 ? Math.max(0, base - created) : undefined,
     feedbackMs: since(latency.feedbackAt),
     admittedMs: since(latency.admittedAt),
+    adapterReadyMs: since(latency.adapterReadyAt),
     firstOutputMs: since(latency.firstOutputAt),
     firstTextMs: since(latency.firstTextAt),
     totalMs: Math.max(0, now - base),

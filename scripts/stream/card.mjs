@@ -84,13 +84,13 @@ await test('a card cannot exceed CardKit\'s five-table ceiling, however much mar
   assert.ok(countTables(String(extractText(card))) <= MAX_TABLES_PER_CARD, 'and none is smuggled in through the panel');
 });
 
-await test('the card opens as a status bar and nothing else', () => {
+await test('the card opens with a compact pin row and a status bar', () => {
   const card = stream.initialCard({ statusText: '正在思考…', scope: { conversationKey: KEY } });
   assertCardIsLegal(card, 'initial');
   assert.deepEqual(
     elementIds(card),
-    [stream.PROGRESS_ELEMENT_ID],
-    'one element, so the card does not open with blank boxes',
+    ['process_slot', stream.PROGRESS_ELEMENT_ID],
+    'a compact row without blank boxes',
   );
   assert.equal(card.config.streaming_mode, true, 'and it is already in streaming mode');
   assert.deepEqual(card.config.style.color, CARD_STYLE_COLORS);
@@ -124,12 +124,12 @@ await test('the assembled card omits what has no content, in reading order', () 
   const bare = stream.streamingCard(stateOf());
   assert.deepEqual(
     blocksOf(bare).map((element) => element.element_id),
-    [stream.PROGRESS_ELEMENT_ID],
-    'nothing without content',
+    ['process_slot', stream.PROGRESS_ELEMENT_ID],
+    'the pin row stays available without details',
   );
 
   const full = stream.streamingCard(
-    stateOf({ answer: '答案', thinkingWindow: '> 想', panelTitle: { lead: 'kotodama-maestro', summary: '整轮 1s' } }),
+    stateOf({ answer: '答案', thinkingWindow: '> 正在检查项目文件', panelTitle: { lead: 'kotodama-maestro', summary: '整轮 1s' } }),
   );
   assert.deepEqual(
     blocksOf(full).map((element) => element.element_id),
@@ -185,8 +185,8 @@ await test('the panel header is a fixed label, then what the panel holds', () =>
 });
 
 await test('a whole-card rewrite keeps one collapsible reasoning panel with the requested expansion state', async () => {
-  const open = stream.streamingCard(stateOf({ answer: '正文', thinkingWindow: '> 想', panelExpanded: true }));
-  const shut = stream.streamingCard(stateOf({ answer: '正文', thinkingWindow: '> 想', panelExpanded: false }));
+  const open = stream.streamingCard(stateOf({ answer: '正文', thinkingWindow: '> 正在检查项目文件', panelExpanded: true }));
+  const shut = stream.streamingCard(stateOf({ answer: '正文', thinkingWindow: '> 正在检查项目文件', panelExpanded: false }));
   assert.equal(elementOf(open, stream.PROCESS_ELEMENT_ID)?.expanded, true);
   assert.equal(elementOf(shut, stream.PROCESS_ELEMENT_ID)?.expanded, false);
   assert.equal(elementOf(open, 'chain_box'), undefined);
@@ -1814,7 +1814,7 @@ await test('dual-mode renderWorkLog adapts line width budget and detail expansio
 
   const statsTotals = { decodeTokens: 586, decodeMs: 2000, cacheReadTokens: 9900, uncachedInputTokens: 100, contextTokens: 45000, contextWindow: 100000 };
   assert.equal(replyStatsLine(statsTotals, { clientType: 'pc' }), '293 tok/s · 缓存命中 99% · 上下文 45%');
-  assert.equal(replyStatsLine(statsTotals, { clientType: 'mobile' }), 'Ctx 45%');
+  assert.equal(replyStatsLine(statsTotals, { clientType: 'mobile' }), '上下文 45%');
 
   // 8-step plan with many tools under each step: PC keeps all 8 plan titles, filters out todo_write rows,
   // caps each step's details, and keeps total worklog within PC windowLines without wrapping

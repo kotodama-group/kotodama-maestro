@@ -133,12 +133,12 @@ await test('the live card uses a native reply and status; completed metadata wai
     senderName: 'Carry Zhao',
     text: '帮我看一下这个卡片',
   });
-  replies.models.set(KEY, { model: 'deepseek-v4-pro' });
+  replies.models.set(KEY, { sessionId: 'codex:session-a', model: 'deepseek-v4-pro' });
   replies.ensure({ conversationKey: KEY, sessionId: 'codex:session-a' });
   await settle();
 
   const opened = blocksOf(cardkit.created[0]).map((element) => element.element_id);
-  assert.deepEqual(opened, [stream.PROGRESS_ELEMENT_ID], 'Feishu supplies the quote outside the card');
+  assert.deepEqual(opened, ['process_slot', stream.PROGRESS_ELEMENT_ID], 'Feishu supplies the quote outside the card');
   assert.equal(cardkit.sent[0].options.replyTo, 'om_quote', 'the card replies to the original message');
   assert.equal(cardkit.sent[0].options.replyInThread, false, 'a direct reply stays in the chat');
   const live = unescape(extractText(cardkit.cardFor()));
@@ -212,7 +212,7 @@ await test('workspace that resolves late waits for the completed footer and neve
   const ids = blocksOf(cardkit.cardFor()).map((element) => element.element_id);
   assert.deepEqual(
     ids,
-    [stream.PROGRESS_ELEMENT_ID],
+    ['process_slot', stream.PROGRESS_ELEMENT_ID],
     'the native reply needs no custom context slot',
   );
   const text = unescape(extractText(cardkit.cardFor()));
@@ -1063,15 +1063,10 @@ await test('the status bar proves the card is alive, with a moving number', asyn
   // Clicking stop immediately shows "正在停止…" before turn/end arrives.
   assert.equal(replies.statusText({ ...base, stopping: true }), '正在停止…');
 
-  // Silent-wait escalation (8s and 20s) when no tool, reasoning, or answer has arrived yet.
-  assert.equal(
-    replies.statusText({ ...base, startedAt: Date.now() - 9_000 }),
-    '仍在连接模型…',
-  );
-  assert.equal(
-    replies.statusText({ ...base, startedAt: Date.now() - 21_000 }),
-    '问题较复杂，仍在努力生成，请再等一下…',
-  );
+  // The clock counts actual silence. It cannot infer why a model has not answered.
+  assert.match(replies.statusText({ ...base, phase: 'restoring', startedAt: Date.now() - 9000 }), /恢复会话/);
+  assert.match(replies.statusText({ ...base, phase: 'waiting', startedAt: Date.now() - 21000 }), /等待模型.*21 秒/);
+  assert.match(replies.statusText({ ...base, startedAt: Date.now() - 38000 }), /响应较慢/);
 });
 
 await test('a pause is explained in native CoT: a follow-up, a retry, a context fold', async () => {

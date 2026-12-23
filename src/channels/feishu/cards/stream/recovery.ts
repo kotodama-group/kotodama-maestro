@@ -1,19 +1,6 @@
-/**
- * The single control a **failed** reply offers: try again.
- *
- * The reply card used to carry a row of like / dislike / copy / retry icons. That row is gone. This is
- * a working channel, the only control a normal reply needs is the one that stops a runaway answer, and
- * a row of icons under every message is clutter the reader has to look past.
- *
- * What survives is the one case where a control is not decoration: a turn that produced **nothing
- * usable**. There, retrying is the only way to recover without retyping the question, and the button
- * appears on a card that already says the turn failed — never on a reply that worked.
- *
- * @module src/channels/feishu/cards/stream/recovery
- */
-
+/* Temporary failures retry in place. Missing providers require an explicit recovery choice. */
 import { extractActionableUrl } from '../../../../engines/diagnostics.js';
-import { withNonce } from '../design/actions.js';
+import { ACTION_SESSION, SESSION_NEW, withNonce } from '../design/actions.js';
 
 /** Stable id for the recovery row, so it can be replaced in place. */
 const RECOVERY_ELEMENT_ID = 'recovery';
@@ -74,6 +61,32 @@ function retryButton(context: any = {}) {
  * @param {object} context
  */
 export function recoveryElements(context: any = {}, errorText?: string) {
+  if (context.errorCode === 'modelProviderNotConfigured') {
+    const help = {
+      tag: 'collapsible_panel',
+      expanded: false,
+      header: { title: { tag: 'plain_text', content: '查看恢复方法' } },
+      elements: [{
+        tag: 'markdown',
+        content: '若要保留原上下文，请在运行网关的电脑上恢复原服务商配置和登录状态，再回到原会话发送消息。仅切换默认模型无法恢复旧会话。请勿在聊天中发送密钥。',
+      }],
+    };
+    if (!context.sessionId || !context.conversationKey) return [help];
+    return [{
+      tag: 'button',
+      element_id: RECOVERY_ELEMENT_ID,
+      text: { tag: 'plain_text', content: '新建会话' },
+      type: 'primary_filled',
+      size: 'small',
+      confirm: {
+        title: { tag: 'plain_text', content: '使用当前配置新建会话？' },
+        text: { tag: 'plain_text', content: '此聊天将切换到新会话。旧记录保留，不会带入上下文或自动重发消息。' },
+      },
+      behaviors: [{ type: 'callback', value: withNonce({
+        action: ACTION_SESSION, op: SESSION_NEW, cid: context.conversationKey, sid: context.sessionId, recovery: true,
+      }) }],
+    }, help];
+  }
   const authLink = extractActionableUrl(errorText ?? context?.errorText);
   const columns: any[] = [];
   if (authLink) {

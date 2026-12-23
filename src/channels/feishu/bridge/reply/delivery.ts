@@ -24,7 +24,7 @@ import { adaptedPace } from './pacing.js';
 import { answerInsertTarget, rememberCodeBlock, syncCodeBlock } from './chain.js';
 import { cardContext, renderInitial, statusColor, statusText, viewOf } from './render.js';
 import { syncSlot } from './slots.js';
-import { syncProcessSlot } from './process-slot.js';
+import { rememberProcessSlot, syncProcessSlot } from './process-slot.js';
 import { sessionModeOf } from '../session/mode.js';
 import { markLatency } from './latency.js';
 
@@ -128,6 +128,11 @@ export const replyDeliveryMethods = {
       if (state.goal) this.pinGoalCard?.(state);
       state.sequence = 0;
       state.pushed.status = initialStatus;
+      const header = initial.body.elements.find((el) => el.element_id === PROCESS_SLOT_ELEMENT_ID);
+      if (header) {
+        state.panelState = 'present';
+        rememberProcessSlot(state, header);
+      }
       if (handle.messageId) {
         state.botMessageIds?.add?.(handle.messageId);
         this.noteBotMessage(state.conversationKey, handle.messageId);
