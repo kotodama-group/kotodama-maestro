@@ -271,26 +271,26 @@ export class OutboundBridge {
    * already cached. A failure leaves the tail with no icon rather than no line.
    */
   noteModel(conversationKey, sessionId) {
-    // **Handed over rather than awaited.** The lookup ends in an image upload, and a short turn can
-    // finish first — which is why the tail's model and icon appeared only sometimes. `trackModel` keeps
-    // the promise so the terminal card can wait for it (bounded) and remembers the answer for every
-    // card after this one; see its note.
     const task = (async () => {
       const selection = await this.models?.(sessionId);
       if (!selection?.model) return undefined;
       if (selection.model === 'default') return { model: '模型待确认' };
       const vendor = vendorOf(selection.model, selection.provider);
-      const vendorIconKey = await Promise.resolve(this.icons?.keyFor(vendor)).catch(() => undefined);
-      return {
+      const model = {
         model: selection.model,
         provider: selection.provider,
         ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
-        vendorIconKey,
+        vendorIconKey: undefined as string | undefined,
       };
+      // Each lookup owns a fresh object. A late upload can decorate only that selection.
+      if (this.icons) {
+        void Promise.resolve().then(() => this.icons.keyFor(vendor))
+          .then(key => { model.vendorIconKey = key; })
+          .catch(() => {});
+      }
+      return model;
     })();
     const track = this.replies.trackModel;
-    // A replies object without `trackModel` — a minimal wiring, or a test double — still gets the
-    // lookup; it just does not get the waiting, which is the only thing `trackModel` adds.
     if (typeof track !== 'function') return task.catch(() => undefined);
     return track.call(this.replies, conversationKey, task);
   }

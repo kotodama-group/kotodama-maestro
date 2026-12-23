@@ -164,13 +164,7 @@ export class ReplyManager {
     /**
      * Last model resolved for a conversation, valid only for the same bound session.
      *
-     * **Why it is remembered rather than re-resolved per turn.** The tail's model and its vendor icon
-     * come from an async lookup that ends in an image upload, and the terminal card is written when the
-     * turn ends — so a turn shorter than that lookup rendered its tail with no model on it at all. That
-     * is the 「尾部的模型有时候有有时候没有」 report: it depended on whether the vendor's icon was
-     * already uploaded, which a reload empties. Every card after the first in a conversation now starts
-     * knowing the answer, and the first one waits for it (bounded) in `finish`.
-     * @type {Map<string, {sessionId: string, model: string, provider?: string, vendorIconKey?: string}>}
+     * @type {Map<string, {sessionId: string, selection: {model: string, provider?: string, vendorIconKey?: string}}>}
      */
     this.models = new Map<any, any>();
     /**
@@ -1334,6 +1328,7 @@ export class ReplyManager {
       (pending && trigger && pending.messageId === trigger.messageId ? pending : undefined);
     if (!queued?.attachments && attachments) this.pendingAttachments.delete(conversationKey);
 
+    const cached = this.models.get(conversationKey);
     const state = createReplyState({
       id: `r${replySeq}`,
       conversationKey,
@@ -1342,7 +1337,7 @@ export class ReplyManager {
       spinnerKey: this.spinner?.key,
       prompt: queued?.prompt ?? trigger?.text,
       attachments,
-      model: this.models.get(conversationKey)?.sessionId === sessionId ? this.models.get(conversationKey) : undefined,
+      model: cached && cached.sessionId === sessionId ? cached.selection : undefined,
       config: this.config,
       clientType: trigger?.clientType,
     });

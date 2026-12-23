@@ -140,6 +140,36 @@ test('adapter confirmation outranks a persisted selection, including a model wit
   assert.equal(engine.resolveSessionModelSummary(record).modelId, 'actual');
 });
 
+test('a slow vendor icon cannot delay the model name or replace a newer badge', async () => {
+  const { replies, cardkit } = createReplies();
+  const state = replies.ensure(scope);
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  let model = 'gpt-5.4';
+  const bridge = new OutboundBridge({
+    replies, models: async () => ({ model, reasoningEffort: 'high' }),
+    icons: { keyFor: () => model === 'gpt-5.4' ? slow : Promise.resolve('img_current') },
+  });
+  const lookup = bridge.noteModel(KEY, scope.sessionId);
+  await settle();
+  try {
+    assert.equal(state.model?.model, 'gpt-5.4');
+    model = 'deepseek-flash';
+    await bridge.noteModel(KEY, scope.sessionId);
+    await settle();
+  } finally {
+    release('img_late');
+    await lookup;
+    replies.appendText(KEY, 'OK');
+    replies.finalize(KEY, { reason: 'completed' });
+    await state.finishPromise;
+  }
+  const card = JSON.stringify(cardkit.cardFor());
+  assert.match(card, /deepseek-flash/);
+  assert.match(card, /img_current/);
+  assert.doesNotMatch(card, /img_late/);
+});
+
 test('a same-turn model refresh wins even when the earlier icon resolves last', async () => {
   const { replies } = createReplies();
   const live = replies.ensure(scope);
@@ -256,6 +286,29 @@ test('reported effort belongs to each session and cannot bleed through the model
   assert.equal(engine.resolveSessionModelSummary(one).reasoningEffort, 'high');
   assert.equal(engine.resolveSessionModelSummary(two).reasoningEffort, 'low');
   assert.equal(one.reasoningEffort, undefined, 'reporting must not change the user selection');
+});
+
+test('an adapter without effort metadata does not inherit another session’s expensive default', () => {
+  const engine = new CodexEngine();
+  engine.ingestConfigOptions([{ id: 'reasoning_effort', currentValue: 'xhigh', options: [{ value: 'high' }, { value: 'xhigh' }] }], {});
+  const next = {};
+  engine.ingestConfigOptions(undefined, next);
+  engine.settleNewSessionDefaults(next);
+  assert.equal(next.reasoningEffort, undefined);
+});
+
+test('model-only confirmation preserves configured effort for the matching model', t => {
+  const home = mkdtempSync(join(tmpdir(), 'maestro-effort-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  writeFileSync(join(home, 'config.toml'), 'model = "chosen"\nmodel_reasoning_effort = "high"\n');
+  const engine = new CodexEngine({ env: { CODEX_HOME: home, HOME: home } });
+  engine.discoveredModels = ['chosen', 'other'].map(id => ({ id, reasoning: { defaultEffort: 'medium' } }));
+  const record = {};
+  engine.ingestConfigOptions([{ id: 'model', currentValue: 'chosen' }], record);
+  assert.equal(engine.resolveSessionModelSummary(record).reasoningEffort, 'high');
+  assert.equal(engine.resolveSessionModelSummary({ liveModel: 'other' }).reasoningEffort, 'medium');
+  engine.ingestConfigOptions([{ id: 'reasoning_effort', currentValue: 'low' }], record);
+  assert.equal(engine.resolveSessionModelSummary(record).reasoningEffort, 'low');
 });
 
 test('idle warnings count from real activity and stay out of approval waits', () => {

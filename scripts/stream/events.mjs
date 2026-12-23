@@ -133,7 +133,7 @@ await test('the live card uses a native reply and status; completed metadata wai
     senderName: 'Carry Zhao',
     text: '帮我看一下这个卡片',
   });
-  replies.models.set(KEY, { sessionId: 'codex:session-a', model: 'deepseek-v4-pro' });
+  replies.models.set(KEY, { sessionId: 'codex:session-a', selection: { model: 'deepseek-v4-pro' } });
   replies.ensure({ conversationKey: KEY, sessionId: 'codex:session-a' });
   await settle();
 

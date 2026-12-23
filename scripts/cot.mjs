@@ -935,7 +935,7 @@ await test('584px-aware cotToolTitle, long-thought deduplication, and 300309 reb
   // 3. Feishu's reply carries the quote; workspace/model stay in the bottom footer even with CoT
   const { replies, cardkit } = createCotReplies();
   replies.workspaces = { async describe() { return { workspace: 'kotodama-maestro', title: '审计会话' }; } };
-  replies.models.set('oc_309', { sessionId: 'cursor:s_309', model: 'gemini-4-carbon', provider: 'cursor', reasoningEffort: 'high' });
+  replies.models.set('oc_309', { sessionId: 'cursor:s_309', selection: { model: 'gemini-4-carbon', provider: 'cursor', reasoningEffort: 'high' } });
   replies.stats = () => ({ contextTokens: 90_000, contextWindow: 200_000 });
   replies.noteTrigger('oc_309', { chatId: 'oc_309', messageId: 'om_u309', chatType: 'group', text: '长输出', clientType: 'pc' });
   replies.ensure({ conversationKey: 'oc_309', sessionId: 'cursor:s_309' });
