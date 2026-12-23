@@ -1,0 +1,14 @@
+{
+  "version": "0.13.3",
+  "commit": "f00a3a9",
+  "buildId": "0.13.3+f00a3a9",
+  "publishedAt": "2026-12-23T19:02:42.752Z",
+  "sha256": "a25fb7aace441500d99c4dbb257d926a23826b6230a19c0569bca6632310c3cc",
+  "tarball": "kotodama-maestro.tar.gz",
+  "minNode": "22.0.0",
+  "lite": {
+    "tarball": "kotodama-maestro.tar.gz",
+    "sha256": "a25fb7aace441500d99c4dbb257d926a23826b6230a19c0569bca6632310c3cc"
+  },
+  "notes": "v0.13.3 增加可选桌面图标和启动标志，自动发布 GitHub Release"
+}
