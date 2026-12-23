@@ -1,6 +1,6 @@
 {
   "name": "kotodama-maestro",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "private": true,
   "type": "module",
   "description": "Kotodama Maestro — a Feishu/Lark multi-agent gateway with ACP engines, streaming cards, approvals, and no separate web control plane.",
