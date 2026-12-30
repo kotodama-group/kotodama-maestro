@@ -24,6 +24,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { getLocalVersionInfo } from '../gateway/updater.js';
 import { parseTrailLines } from './diagnostics.js';
 import { scopeGrantLink } from '../channels/feishu/client/open-api/errors.js';
 import { thoughtTranslationStatus } from '../channels/feishu/bridge/reply/thought-translate.js';
@@ -326,7 +327,7 @@ function describeGeneration() {
 
 function computeGeneration() {
   try {
-    const version = JSON.parse(readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')).version ?? 'unknown';
+    const { version } = getLocalVersionInfo();
     const libDir = new URL('../channels/feishu', import.meta.url);
     let newest = 0;
     const walk = (dir, depth = 0) => {

@@ -248,9 +248,11 @@ npm run preview   # 生成本地卡片预览 docs/card-preview.html
 
 `main` 是主分支，改动从 `main` 拉分支，提 PR 合并。GitHub Actions（`.github/workflows/ci.yml`）在 PR 上跑 `npm test`；合并进 `main` 后再跑一遍测试，然后执行 `scripts/release.mjs`，把安装包和 `latest.json` 推到 `release` 分支，客户端据此提示更新。新版本还会自动创建指向该提交的 Tag 和 [GitHub Release](https://github.com/kotodama-group/kotodama-maestro/releases)，附上同一份安装包。已有 Tag 不会被覆盖。发版说明优先读取 `docs/releases/v<版本号>.md`，缺省时采用提交摘要。
 
+CI 使用最新的正式标签 `vX.Y.Z` 计算下一次补丁版本，例如 `v0.13.3` 之后发布 `v0.13.4`。同一提交已有正式标签时跳过发布，预发布标签不参与计算。需要指定更高的版本时，用 `npm version 0.14.0 --no-git-tag-version` 同步修改并提交 `package.json` 和锁文件。自动发布只改安装包内的版本，源码中的版本作为下限，CI 不向 `main` 回推提交。Git 安装优先显示当前提交的正式标签，未获取标签时回退到源码版本。可用 `git fetch origin --tags` 同步标签。
+
 发布产物只有 `kotodama-maestro.tar.gz` 一个，macOS、Linux、Windows 都用这一个包。包里不打 Claude 和 Codex 的程序，它们在 npm 里是可选依赖，打包时用 `--omit=optional` 去掉。网关会使用本机已安装的 `claude` / `codex`；没有装的，可以在 `/env` 卡片里安装。
 
-本地只打包、不推送：`node scripts/release.mjs --no-push --out-dir /tmp/release`。
+本地只打包、不推送：`node scripts/release.mjs --auto-version --no-push --out-dir /tmp/release`。
 
 ## 品牌素材
 

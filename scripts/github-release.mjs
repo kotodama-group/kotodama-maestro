@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Preview by default. Only --publish creates a GitHub release. Never move an existing tag.
+import { releaseVersion } from './release-version.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -39,7 +40,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const commit = git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}');
-  const version = JSON.parse(git('show', commit + ':package.json')).version;
+  const base = JSON.parse(git('show', commit + ':package.json')).version;
+  const { version } = releaseVersion(process.cwd(), commit, base);
   const manifest = JSON.parse(readFileSync(join(dir, 'latest.json'), 'utf8'));
   const plan = planRelease(resolve(dir), manifest, commit, version);
   console.log(plan.tag, plan.commit, plan.archive, '\n' + plan.notes);
