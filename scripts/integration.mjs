@@ -24,7 +24,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { finish, test } from './lib/runner.mjs';
@@ -1683,6 +1683,21 @@ await test('DSH and Cursor model selection, ACP session id mapping, and custom p
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+await test('session cwd matches a workspace through a symlinked parent', async () => {
+  const { sameFsPath } = await import('../dist/gateway/directory-browser.js');
+  const root = mkdtempSync(join(home, 'workspace-alias-'));
+  const work = join(root, 'work');
+  const alias = join(root, 'alias');
+  const project = join(work, 'project');
+  mkdirSync(project, { recursive: true });
+  symlinkSync(work, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const cwd = join(alias, 'project');
+  assert.equal(sameFsPath(cwd, project), true);
+  assert.equal(sameFsPath(project, cwd), true);
+  assert.equal(sameFsPath(cwd, work), false);
+  assert.equal(sameFsPath(join(alias, 'missing'), project), false);
 });
 
 await test('im:user_agent:read scope, client-profile detection, and directory-browser safety & preview work end to end', async () => {
