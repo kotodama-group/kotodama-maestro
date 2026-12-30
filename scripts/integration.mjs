@@ -24,7 +24,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { finish, test } from './lib/runner.mjs';
@@ -1685,8 +1685,7 @@ await test('DSH and Cursor model selection, ACP session id mapping, and custom p
   }
 });
 
-await test('session cwd matches a workspace through a symlinked parent', async () => {
-  const { sameFsPath } = await import('../dist/gateway/directory-browser.js');
+function workspaceAlias() {
   const root = mkdtempSync(join(home, 'workspace-alias-'));
   const work = join(root, 'work');
   const alias = join(root, 'alias');
@@ -1694,10 +1693,115 @@ await test('session cwd matches a workspace through a symlinked parent', async (
   mkdirSync(project, { recursive: true });
   symlinkSync(work, alias, process.platform === 'win32' ? 'junction' : 'dir');
   const cwd = join(alias, 'project');
+  return { work, alias, project, cwd };
+}
+
+await test('session cwd matches a workspace through a symlinked parent', async () => {
+  const { sameFsPath } = await import('../dist/gateway/directory-browser.js');
+  const { work, alias, project, cwd } = workspaceAlias();
   assert.equal(sameFsPath(cwd, project), true);
   assert.equal(sameFsPath(project, cwd), true);
   assert.equal(sameFsPath(cwd, work), false);
   assert.equal(sameFsPath(join(alias, 'missing'), project), false);
+});
+
+async function checkRealpathCalls(limit, run) {
+  const native = realpathSync.native;
+  let calls = 0;
+  try {
+    realpathSync.native = (...args) => {
+      calls++;
+      return native(...args);
+    };
+    await run();
+    assert.ok(calls <= limit, `expected at most ${limit} realpath calls, got ${calls}`);
+  } finally {
+    realpathSync.native = native;
+  }
+}
+
+await test('workspace aliases are resolved once per distinct path and refreshed on the next listing', async () => {
+  const { EngineHub } = await import('../dist/engines/hub.js');
+  const { work, alias, project, cwd } = workspaceAlias();
+  const other = join(work, 'other');
+  const second = join(other, 'project');
+  mkdirSync(second, { recursive: true });
+  const sessions = Array.from({ length: 12 }, (_, i) => ({ sessionId: 's' + i, cwd }));
+  sessions.push({ sessionId: 's0', cwd: project }, { sessionId: 'gone', cwd: join(work, 'gone') });
+  const hub = { engines: new Map([['codex', { sessions }]]) };
+  const registry = EngineHub.prototype.wrapWorkspaceRegistry.call(hub, {
+    list: () => [{ path: project, sessionIds: ['s0'] }, { path: second, sessionIds: [] }],
+  });
+  await checkRealpathCalls(4, async () => {
+    const [first, next] = registry.list();
+    assert.equal(first.sessionIds.length, 12);
+    assert.deepEqual(next.sessionIds, []);
+  });
+  unlinkSync(alias);
+  symlinkSync(other, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const [first, next] = registry.list();
+  assert.deepEqual(first.sessionIds, ['s0']);
+  assert.equal(next.sessionIds.length, 12);
+});
+
+await test('workspace aliases in group binding do not require a lookup for every session and workspace pair', async () => {
+  const { groupsHandlers } = await import('../dist/channels/feishu/commands/handlers/groups.js');
+  const { work, project, cwd } = workspaceAlias();
+  const listed = [{ id: 'a', title: 'Demo', path: project }, { id: 'b', title: 'Parent', path: work }];
+  await checkRealpathCalls(3, async () => {
+    const card = await groupsHandlers.bindStepWorkspaces.call({
+      harness: { listWorkspaces: async () => listed }, bindCeremony: new Map(),
+      listBindableHistory: async () => Array.from({ length: 10 }, () => ({ cwd })),
+    }, 'chat', { engine: 'codex' });
+    const rendered = JSON.stringify(card);
+    assert.match(rendered, /\b10 个会话/);
+    assert.match(rendered, /\b0 个会话/);
+  });
+});
+
+await test('workspace aliases are resolved once when selecting a session to bind', async () => {
+  const { groupsHandlers } = await import('../dist/channels/feishu/commands/handlers/groups.js');
+  const { project, cwd } = workspaceAlias();
+  await checkRealpathCalls(2, async () => {
+    const card = await groupsHandlers.bindStepSessions.call({
+      state: {}, bindCeremony: new Map(),
+      harness: {
+        findWorkspace: async () => ({ id: 'ws', title: 'Demo', path: project }),
+        titlesFor: async () => new Map([['codex-0', 'Alias row']]),
+      },
+      listBindableHistory: async () => Array.from({ length: 6 }, (_, i) => ({ sessionId: 'codex-' + i, cwd })),
+    }, 'chat', 'ws', { engine: 'codex' });
+    assert.ok(JSON.stringify(card).includes('Alias row'));
+  });
+});
+
+await test('workspace aliases share the picker count, visible rows and latest activity', async () => {
+  const { HarnessAdapter } = await import('../dist/channels/feishu/commands/harness.js');
+  const { sessionsHandlers } = await import('../dist/channels/feishu/commands/handlers/sessions.js');
+  const { work, project, cwd } = workspaceAlias();
+  const sessions = [
+    { sessionId: 'alias', cwd, updatedAt: 20 },
+    { sessionId: 'real', cwd: project, updatedAt: 10 },
+    { sessionId: 'other', cwd: work, updatedAt: 30 },
+  ];
+  const harness = {
+    workspaces: { list: () => [{ id: 'ws', title: 'Demo', path: project, sessionIds: [] }] },
+    listSessions: async () => sessions,
+    listWorkspaces: HarnessAdapter.prototype.listWorkspaces,
+    sessionRows: HarnessAdapter.prototype.sessionRows,
+    titlesFor: async () => new Map([['alias', 'Alias row'], ['real', 'Real row'], ['other', 'Unrelated row']]),
+    sessionStats: async () => ({}),
+  };
+  const card = await sessionsHandlers.viewSessions.call({
+    ...sessionsHandlers, harness, router: { isSessionGroup: () => false }, state: {}, config: {},
+    boundSession: () => 'alias', activeEngineFor: () => 'codex', archivedFilter: () => () => false,
+    scopeFor: () => ({ conversationKey: 'chat' }),
+  }, 'chat');
+  const rendered = JSON.stringify(card);
+  assert.ok(rendered.includes('Alias row') && rendered.includes('Real row'));
+  assert.ok(!rendered.includes('Unrelated row'));
+  assert.deepEqual([...rendered.matchAll(/(\d+) 个会话/g)].map((m) => m[1]), ['2', '2', '2']);
+  assert.equal((await harness.listWorkspaces())[0].lastUsedAt, 20);
 });
 
 await test('im:user_agent:read scope, client-profile detection, and directory-browser safety & preview work end to end', async () => {

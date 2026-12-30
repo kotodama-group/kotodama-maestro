@@ -23,14 +23,16 @@ import { plain } from '../../cards/design/primitives.js';
 import { vendorOf } from '../../cards/design/vendor.js';
 import { clampPage } from './shared.js';
 import { byRecent } from '../harness.js';
+import type { SessionProjection } from '../../../../types/engine.js';
 import { ENGINE_ALIASES, ENGINE_CATALOG, ENGINE_IDS, engineOfSession, engineUsesBrowserLogin } from '../../../../engines/catalog.js';
 import {
   checkSystemRootSafety,
+  createFsPathKey,
   createSubdirectory,
   discoverLocalProjects,
+  indexByCwd,
   inspectDirectory,
   isNativeFolderDialogOpen,
-  normalizeFsPath,
   openNativeFolderDialog,
   sameFsPath,
 } from '../../../../gateway/directory-browser.js';
@@ -569,7 +571,7 @@ export const sessionsHandlers = {
     const scope = this.scopeFor(conversationKey, sessionId, { message });
     const isArchived = this.archivedFilter();
     const rawSessions = await this.harness.listSessions(isArchived, { engine: activeEngine, refreshHistory });
-    const sessions = rawSessions.filter(
+    const sessions: SessionProjection[] = rawSessions.filter(
       (item) =>
         !item.blank ||
         item.running ||
@@ -577,7 +579,9 @@ export const sessionsHandlers = {
         Boolean(this.state.chatForSession?.(item.sessionId)),
     );
     const current = sessions.find((item) => item.sessionId === sessionId);
-    const listed = await this.harness.listWorkspaces({ sessions });
+    const pathKey = createFsPathKey();
+    const listed = await this.harness.listWorkspaces({ sessions, pathKey });
+    const sessionsAt = indexByCwd(sessions, pathKey);
 
     let activePath = current?.cwd;
     if (!activePath && sessionId && this.router?.sessionCwd) {
@@ -592,31 +596,22 @@ export const sessionsHandlers = {
         this.state.workspaceFor?.(chatIdOf(conversationKey)) ??
         this.state.groupFor?.(chatIdOf(conversationKey))?.workspaceId;
       if (entryWsId) {
-        activePath = listed.find((ws) => ws.id === entryWsId || sameFsPath(ws.path, entryWsId))?.path;
+        activePath = listed.find((ws) => ws.id === entryWsId || pathKey(ws.path) === pathKey(entryWsId))?.path;
       }
     }
 
-    const counts = new Map<any, any>();
-    for (const item of sessions) {
-      if (!item.cwd) continue;
-      const key = normalizeFsPath(item.cwd) || item.cwd;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    const workspaces = listed.map((workspace) => {
-      const key = normalizeFsPath(workspace.path) || workspace.path;
-      return {
-        ...workspace,
-        sessionCount: counts.get(key) ?? 0,
-        current: sameFsPath(workspace.path, activePath),
-      };
-    });
-    if (activePath && !workspaces.some((workspace) => sameFsPath(workspace.path, activePath))) {
-      const key = normalizeFsPath(activePath) || activePath;
+    const activeKey = pathKey(activePath);
+    const workspaces = listed.map((workspace) => ({
+      ...workspace,
+      sessionCount: sessionsAt(workspace.path).length,
+      current: Boolean(activeKey) && pathKey(workspace.path) === activeKey,
+    }));
+    if (activePath && !workspaces.some((workspace) => workspace.current)) {
       workspaces.unshift({
         id: activePath,
         title: shortenPath(activePath, 40),
         path: activePath,
-        sessionCount: counts.get(key) ?? 0,
+        sessionCount: sessionsAt(activePath).length,
         lastUsedAt: current?.updatedAt,
         current: true,
       });
@@ -631,17 +626,14 @@ export const sessionsHandlers = {
       Math.max(1, Number(this.config.sessionListLimit) || defaultLimit),
       SESSION_PAGE_SIZE,
     );
-    const wanted =
-      wid && workspaces.some((workspace) => workspace.id === wid || sameFsPath(workspace.path, wid))
-        ? workspaces.find((workspace) => workspace.id === wid || sameFsPath(workspace.path, wid))?.id
-        : undefined;
+    const wanted = wid
+      ? workspaces.find((workspace) => workspace.id === wid || pathKey(workspace.path) === pathKey(wid))?.id
+      : undefined;
     const focusId = focusedWorkspace(workspaces, wanted);
     const focusWorkspace = workspaces.find((workspace) => workspace.id === focusId);
 
     if (focusWorkspace) {
-      const inWorkspace = sessions
-        .filter((item) => sameFsPath(item.cwd, focusWorkspace.path))
-        .sort(byRecent);
+      const inWorkspace = sessionsAt(focusWorkspace.path).sort(byRecent);
       let offset = 0;
       const totalPages = Math.max(1, Math.ceil(inWorkspace.length / sessionPageSize));
       const asked =
@@ -662,12 +654,11 @@ export const sessionsHandlers = {
       }
       const rows = inWorkspace.length
         ? await this.harness.sessionRows({
-            cwd: focusWorkspace.path,
             limit: sessionPageSize,
             offset,
             isArchived,
             engine: activeEngine,
-            sessions,
+            sessions: inWorkspace,
           })
         : [];
       const readerId = this.state.ownerOf?.(chatIdOf(conversationKey));
@@ -1000,9 +991,10 @@ export const sessionsHandlers = {
         item.sessionId === sessionId ||
         Boolean(this.state.chatForSession?.(item.sessionId)),
     );
-    const workspaces = await this.harness.listWorkspaces({ sessions }).catch(() => []);
+    const pathKey = createFsPathKey();
+    const workspaces = await this.harness.listWorkspaces({ sessions, pathKey }).catch(() => []);
     const wsById = new Map<any, any>(workspaces.map((ws) => [ws.id, ws]));
-    const wsByPath = new Map<any, any>(workspaces.map((ws) => [normalizeFsPath(ws.path), ws]));
+    const wsByPath = new Map<any, any>(workspaces.map((ws) => [pathKey(ws.path), ws]));
 
     const currentGroup = this.state.groupFor?.(currentChatId);
     const currentEntry = this.state.entryFor?.(conversationKey);
@@ -1010,12 +1002,13 @@ export const sessionsHandlers = {
     const currentWsId =
       currentGroup?.workspaceId ??
       currentEntry?.workspaceId ??
-      (currentSession?.cwd ? (wsByPath.get(normalizeFsPath(currentSession.cwd)) as any)?.id : undefined);
+      (currentSession?.cwd ? (wsByPath.get(pathKey(currentSession.cwd)) as any)?.id : undefined);
     const currentCwd = currentSession?.cwd ?? (currentWsId ? (wsById.get(currentWsId) as any)?.path : undefined);
 
     // 1. Sessions in the current workspace (across all engines).
     const sameWsRows = await this.harness.sessionRows({
       cwd: currentCwd,
+      pathKey,
       limit: 10,
       isArchived,
       sessions,
@@ -1039,7 +1032,7 @@ export const sessionsHandlers = {
         groupChatId === currentChatId ||
         (!currentWsId && !currentCwd) ||
         (currentWsId && record.workspaceId === currentWsId) ||
-        (currentCwd && sameFsPath(ws?.path, currentCwd));
+        (currentCwd && pathKey(ws?.path) === pathKey(currentCwd));
       if (!matchesCurrentWs) continue;
       const rawTitle = record.groupName || groupSid;
       const cleanTitle = String(rawTitle).replace(/^\[[^\]]+\]\s*/, '').trim() || rawTitle;
