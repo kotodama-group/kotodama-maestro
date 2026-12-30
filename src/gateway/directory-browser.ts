@@ -119,7 +119,17 @@ export function normalizeFsPath(rawPath, platform = process.platform) {
 export function sameFsPath(left, right, platform = process.platform) {
   const a = normalizeFsPath(left, platform);
   const b = normalizeFsPath(right, platform);
-  return Boolean(a && b && a === b);
+  if (!a || !b) return false;
+  if (a === b) return true;
+
+  // Session cwd may retain a symlink while the workspace registry stores its real path.
+  if (platform !== process.platform || !path.isAbsolute(a) || !path.isAbsolute(b)) return false;
+  try {
+    return fs.realpathSync.native(a) === fs.realpathSync.native(b);
+  } catch {
+    // A historical session may point to a removed or inaccessible directory.
+    return false;
+  }
 }
 
 /**
