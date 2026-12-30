@@ -16,7 +16,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { sep } from 'node:path';
-import { sameFsPath } from '../gateway/directory-browser.js';
+import { indexByCwd } from '../gateway/directory-browser.js';
 import type { EngineId, IEngineDriver } from '../types/engine.js';
 import { ENGINE_IDS, engineOfSession, isExternalEngineSession } from './catalog.js';
 import { AntigravityEngine } from './antigravity/index.js';
@@ -686,12 +686,13 @@ export class EngineHub {
             for (const [engineId, driver] of hub.engines.entries()) {
               if (!driver?.sessions) continue;
               if (engineId === 'dsh' && hub.dsh.hasNativeHost()) continue;
-              allRecords.push(...driver.sessions.values());
+              for (const rec of driver.sessions.values()) {
+                if (!rec.archived && !rec.isSubagent && rec.cwd) allRecords.push(rec);
+              }
             }
             if (typeof target.ensurePath === 'function') {
               const uniqueCwds = new Set<string>();
               for (const rec of allRecords) {
-                if (rec.archived || rec.isSubagent || !rec.cwd) continue;
                 // Sessions imported from local history surface their directory too, otherwise
                 // they never appear in `/resume`. Gone or temp directories are not worth a workspace;
                 // a workspace the user removed stays removed (`ensurePath` honors `removedPaths`).
@@ -703,19 +704,11 @@ export class EngineHub {
               }
             }
             const rawList = target.list() ?? [];
+            const recordsAt = indexByCwd(allRecords);
             return rawList.map((ws: any) => {
-              const sessionIds = Array.isArray(ws.sessionIds) ? [...ws.sessionIds] : [];
-              for (const rec of allRecords) {
-                if (
-                  !rec.archived &&
-                  !rec.isSubagent &&
-                  sameFsPath(rec.cwd, ws.path) &&
-                  !sessionIds.includes(rec.sessionId)
-                ) {
-                  sessionIds.push(rec.sessionId);
-                }
-              }
-              return { ...ws, sessionIds };
+              const sessionIds = new Set(Array.isArray(ws.sessionIds) ? ws.sessionIds : []);
+              for (const rec of recordsAt(ws.path)) sessionIds.add(rec.sessionId);
+              return { ...ws, sessionIds: [...sessionIds] };
             });
           };
         }

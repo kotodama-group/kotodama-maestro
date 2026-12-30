@@ -20,7 +20,7 @@ import {
   engineUsesBrowserLogin,
   engineVendorKeys,
 } from '../../../../engines/catalog.js';
-import { sameFsPath } from '../../../../gateway/directory-browser.js';
+import { matchesCwd, sameFsPath } from '../../../../gateway/directory-browser.js';
 
 function resolveEngineTarget(raw) {
   const wanted = String(raw ?? '').trim().toLowerCase();
@@ -160,6 +160,7 @@ export const engineHandlers = {
     };
 
     const engineSessions: Record<string, any> = {};
+    const inCurrentWorkspace = matchesCwd(currentCwd);
     for (const eng of ENGINE_IDS) {
       if (sessionId && engineOfSession(sessionId) === eng) {
         engineSessions[eng] = sessionId;
@@ -190,7 +191,7 @@ export const engineHandlers = {
       if (!isGroup && currentCwd) {
         const all = await loadSessions();
         const fallbackInWs = all
-          .filter((item) => engineOfSession(item.sessionId) === eng && sameFsPath(item.cwd, currentCwd))
+          .filter((item) => engineOfSession(item.sessionId) === eng && inCurrentWorkspace(item))
           .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))[0];
         if (fallbackInWs?.sessionId) {
           engineSessions[eng] = fallbackInWs.sessionId;
@@ -453,7 +454,7 @@ export const engineHandlers = {
     if (!targetSessionId && currentCwd && !isGroup) {
       const engineSessions = await loadEngineSessions();
       const existingInCwd = engineSessions
-        .filter((item) => sameFsPath(item.cwd, currentCwd))
+        .filter(matchesCwd(currentCwd))
         .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))[0];
       if (existingInCwd?.sessionId && (await this.router.sessionExists(existingInCwd.sessionId))) {
         targetSessionId = existingInCwd.sessionId;

@@ -12,7 +12,7 @@ import { bindConfirmCard, bindDoneCard, bindEngineCard, bindSessionCard, bindWor
 import { ACTION_BIND, BIND_AUTO, BIND_BACK, BIND_CONFIRM, BIND_DEFAULT, BIND_DIR_BROWSE, BIND_DIR_MKDIR, BIND_DIR_NATIVE, BIND_DIR_SELECT, BIND_ENGINE, BIND_NEW, BIND_QUICK_NEW, BIND_SESSION, BIND_WORKSPACE, DISBAND_CANCEL, DISBAND_CONFIRM, DISBAND_DESTROY_ASK, DISBAND_RELEASE, GOAL_PAUSE, GOAL_RESUME, QUEUE_EDIT, QUEUE_EDIT_STEER, QUEUE_EDIT_SUBMIT, QUEUE_REMOVE, QUEUE_STEER, UNBIND_ASK, UNBIND_CONFIRM } from '../../cards/design/actions.js';
 import { plain } from '../../cards/design/primitives.js';
 import { ENGINE_CATALOG, ENGINE_IDS, engineOfSession, engineUsesBrowserLogin } from '../../../../engines/catalog.js';
-import { checkSystemRootSafety, createSubdirectory, expandHomePath, sameFsPath } from '../../../../gateway/directory-browser.js';
+import { checkSystemRootSafety, createFsPathKey, createSubdirectory, expandHomePath, indexByCwd, matchesCwd, sameFsPath } from '../../../../gateway/directory-browser.js';
 import { byRecent } from '../harness.js';
 import { clampPage } from './shared.js';
 import { WORKSPACE_PAGE_SIZE } from '../../cards/picker/shared.js';
@@ -172,17 +172,19 @@ export const groupsHandlers = {
     const chosenEngine = engine ?? this.state.engineFor?.(chatIdOf(conversationKey));
     const scope = this.scopeFor?.(conversationKey, undefined, { message }) ?? { conversationKey };
     const sessions = await this.listBindableHistory(conversationKey, { engine: chosenEngine, refreshHistory }).catch(() => undefined);
+    const pathKey = createFsPathKey();
     const listed = await this.harness
-      .listWorkspaces(sessions ? { sessions } : {})
+      .listWorkspaces({ sessions, pathKey })
       .catch(() => []);
     const switching = this.bindCeremony.get(conversationKey)?.switching === true;
     const currentId = current ?? (switching
       ? this.state.entryFor?.(conversationKey)?.workspaceId ?? this.state.groupFor?.(chatIdOf(conversationKey))?.workspaceId
       : undefined);
-    const counted = Array.isArray(sessions)
+    const sessionsAt = Array.isArray(sessions) ? indexByCwd(sessions, pathKey) : undefined;
+    const counted = sessionsAt
       ? listed.map((workspace) => ({
           ...workspace,
-          sessionCount: sessions.filter((item) => sameFsPath(item.cwd, workspace.path)).length,
+          sessionCount: sessionsAt(workspace.path).length,
         }))
       : listed;
     // The group's own workspace first and marked, so "which one am I in" is answered before "which next".
@@ -218,7 +220,7 @@ export const groupsHandlers = {
       });
     }
     const sessions = (await this.listBindableHistory(conversationKey, { engine: chosenEngine, refreshHistory }).catch(() => []))
-      .filter((item) => sameFsPath(item.cwd, workspace.path))
+      .filter(matchesCwd(workspace.path))
       .sort(byRecent);
     const pages = Math.max(1, Math.ceil(sessions.length / GROUP_SESSIONS_PER_PAGE));
     const currentPage = clampPage(page, pages);

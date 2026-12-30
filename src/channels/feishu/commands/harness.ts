@@ -27,7 +27,7 @@ import { isAbsolute, join } from 'node:path';
 import { formatWhen, formatTokens } from '../cards/design/format.js';
 import { engineOfSession } from '../../../engines/catalog.js';
 import { resolveKnownModelContextWindow } from '../../../engines/cursor/index.js';
-import { normalizeFsPath, sameFsPath } from '../../../gateway/directory-browser.js';
+import { createFsPathKey, matchesCwd, sameFsPath } from '../../../gateway/directory-browser.js';
 import { isPlaceholderTitle, sanitizeModelSessionTitle } from '../../../shared/session-title.js';
 
 const TITLE_CACHE_MS = 30_000;
@@ -175,7 +175,7 @@ export class HarnessAdapter {
    * "most recent session" timestamp is not, and it is what makes the list orderable by usefulness
    * rather than by when the user happened to register each directory.
    */
-  async listWorkspaces(/** @type {{sessions?: any}} */ { sessions: known }: any = {}) {
+  async listWorkspaces({ sessions: known, pathKey = createFsPathKey() }: any = {}) {
     const registry = this.workspaces;
     if (!registry) return [];
     // A caller that already holds the session list hands it in rather than paying for it twice.
@@ -190,19 +190,18 @@ export class HarnessAdapter {
     const updatedAt = new Map<any, any>();
     for (const session of sessions) {
       if (!session.cwd) continue;
-      const key = normalizeFsPath(session.cwd) || session.cwd;
+      const key = pathKey(session.cwd);
       const previous = updatedAt.get(key) ?? 0;
       if (session.updatedAt > previous) updatedAt.set(key, session.updatedAt);
     }
 
     return registry.list().map((workspace) => {
-      const key = normalizeFsPath(workspace.path) || workspace.path;
       return {
         id: workspace.id,
         title: workspace.title,
         path: workspace.path,
         sessionCount: workspace.sessionIds.length,
-        lastUsedAt: updatedAt.get(key) ?? updatedAt.get(workspace.path),
+        lastUsedAt: updatedAt.size ? updatedAt.get(pathKey(workspace.path)) : undefined,
       };
     });
   }
@@ -350,11 +349,11 @@ export class HarnessAdapter {
    *   filtered list and then rendered the unfiltered one, so a conversation the user had just
    *   archived was still on offer — the exact bug the filter was added for.
    */
-  async sessionRows({ cwd, limit = 10, offset = 0, isArchived, engine, sessions: knownSessions }: any = {}) {
+  async sessionRows({ cwd, limit = 10, offset = 0, isArchived, engine, sessions: knownSessions, pathKey = createFsPathKey() }: any = {}) {
     const sessions = Array.isArray(knownSessions)
       ? knownSessions
       : await this.listSessions(isArchived, { engine });
-    const scoped = (cwd ? sessions.filter((session) => sameFsPath(session.cwd, cwd)) : sessions).slice().sort(byRecent);
+    const scoped = (cwd ? sessions.filter(matchesCwd(cwd, pathKey)) : sessions.slice()).sort(byRecent);
     const start = Math.max(0, offset);
     const visible = scoped.slice(start, start + limit);
     const titles = await this.titlesFor(visible.map((session) => session.sessionId));

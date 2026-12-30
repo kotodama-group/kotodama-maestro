@@ -11,7 +11,7 @@ import { chatIdOf } from '../../bridge/session/router.js';
 import { errorCard } from '../../cards/index.js';
 import { shortenPath } from '../../cards/design/format.js';
 import { isAbsolute } from 'node:path';
-import { checkSystemRootSafety, expandHomePath, sameFsPath } from '../../../../gateway/directory-browser.js';
+import { checkSystemRootSafety, expandHomePath, matchesCwd, sameFsPath } from '../../../../gateway/directory-browser.js';
 
 export const workspaceHandlers = {
   /** Register a directory and move the conversation into it. */
@@ -87,7 +87,7 @@ export const workspaceHandlers = {
     }
 
     const inWorkspace = sessions
-      .filter((item) => sameFsPath(item.cwd, workspace.path))
+      .filter(matchesCwd(workspace.path))
       .sort((left, right) => right.updatedAt - left.updatedAt);
     const rememberedInWs = this.state.engineSessionFor?.(
       chatId,
@@ -191,7 +191,7 @@ export const workspaceHandlers = {
     }
 
     const allSessionsInWs = sessions
-      .filter((s) => sameFsPath(s.cwd, targetWs.path))
+      .filter(matchesCwd(targetWs.path))
       .map((s) => s.sessionId);
     await this.state.clearWorkspaceSessions?.(
       chatId,

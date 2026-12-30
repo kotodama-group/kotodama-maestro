@@ -108,6 +108,50 @@ export function normalizeFsPath(rawPath, platform = process.platform) {
   return normalized;
 }
 
+function resolvePathKey(normalized: string): string {
+  if (!path.isAbsolute(normalized)) return normalized;
+  try {
+    return normalizeFsPath(fs.realpathSync.native(normalized));
+  } catch {
+    // Missing historical directories can still match their own normalized spelling.
+    return normalized;
+  }
+}
+
+/** Scope both successful and failed lookups to one listing. Links may change between requests. */
+export function createFsPathKey() {
+  const keys = new Map<string, string>();
+  return (raw: unknown): string => {
+    const normalized = normalizeFsPath(raw);
+    if (!normalized) return '';
+    let key = keys.get(normalized);
+    if (key === undefined) {
+      key = resolvePathKey(normalized);
+      keys.set(normalized, key);
+    }
+    return key;
+  };
+}
+
+/** A single-workspace filter, with a shared cache across all candidate sessions. */
+export function matchesCwd(directory: string, pathKey = createFsPathKey()) {
+  const key = pathKey(directory);
+  return (record: { cwd?: string }) => Boolean(key) && pathKey(record.cwd) === key;
+}
+
+/** Group once so counts and visible rows use the same paths and the same filtered records. */
+export function indexByCwd<T extends { cwd?: string }>(records: T[], pathKey = createFsPathKey()) {
+  const buckets = new Map<string, T[]>();
+  for (const record of records) {
+    const key = pathKey(record.cwd);
+    if (!key) continue;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(record);
+    else buckets.set(key, [record]);
+  }
+  return (directory: string): T[] => buckets.get(pathKey(directory)) ?? [];
+}
+
 /**
  * Compare two filesystem paths for equality across `macOS`, `Windows`, and `Linux`.
  *
@@ -124,12 +168,7 @@ export function sameFsPath(left, right, platform = process.platform) {
 
   // Session cwd may retain a symlink while the workspace registry stores its real path.
   if (platform !== process.platform || !path.isAbsolute(a) || !path.isAbsolute(b)) return false;
-  try {
-    return fs.realpathSync.native(a) === fs.realpathSync.native(b);
-  } catch {
-    // A historical session may point to a removed or inaccessible directory.
-    return false;
-  }
+  return resolvePathKey(a) === resolvePathKey(b);
 }
 
 /**
