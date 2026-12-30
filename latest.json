@@ -1,0 +1,14 @@
+{
+  "version": "0.13.4",
+  "commit": "50f14dc",
+  "buildId": "0.13.4+50f14dc",
+  "publishedAt": "2026-12-30T14:15:09.195Z",
+  "sha256": "694876dec7b0573d8f3f61b64210524d81d50476339db83ce90af31901d9eb94",
+  "tarball": "kotodama-maestro.tar.gz",
+  "minNode": "22.0.0",
+  "lite": {
+    "tarball": "kotodama-maestro.tar.gz",
+    "sha256": "694876dec7b0573d8f3f61b64210524d81d50476339db83ce90af31901d9eb94"
+  },
+  "notes": "自动递增发布补丁版本，统一安装包和 Git 源码版的版本显示"
+}
