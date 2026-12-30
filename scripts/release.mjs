@@ -19,9 +19,11 @@
  * - `node scripts/release.mjs --dry-run` / `--no-push` (builds artifacts locally without pushing)
  * - `node scripts/release.mjs --out-dir <dir>` (keep the artifacts in `<dir>`)
  * - `RELEASE_REMOTE_URL` (push here instead of `origin`; CI uses it to push with the action token)
+ * - `node scripts/release.mjs --auto-version` (use the next stable tag in the bundle only)
  * - `node scripts/release.mjs --bump patch|minor|major` (increments `package.json` version before packing)
  */
 
+import { releaseVersion } from './release-version.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -178,6 +180,16 @@ async function main() {
 
   const pkgPath = join(ROOT, 'package.json');
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  if (args.has('--auto-version')) {
+    if (bumpIdx >= 0) throw new Error('Choose either --auto-version or --bump');
+    const plan = releaseVersion(ROOT, 'HEAD', pkg.version);
+    if (plan.tagged && !noPush) {
+      console.log(`[release] 当前提交已有 v${plan.version} 标签，跳过重复发布`);
+      return;
+    }
+    pkg.version = plan.version;
+    console.log(`[release] 自动选择版本 v${pkg.version}`);
+  }
   if (bumpKind && ['patch', 'minor', 'major'].includes(bumpKind)) {
     pkg.version = bumpSemver(pkg.version, bumpKind);
     writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
@@ -239,6 +251,8 @@ async function main() {
       if (!existsSync(src)) continue;
       cpSync(src, join(bundleDir, item), { recursive: true });
     }
+    // Keep the source checkout clean, including the lockfile used by npm ci.
+    writeFileSync(join(bundleDir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
     // Bridge for in-memory legacy v0.13.0 supervisors whose SNAPSHOT_COPY_ITEMS expects `src/`
     if (existsSync(join(bundleDir, 'dist')) && !existsSync(join(bundleDir, 'src'))) {
       cpSync(join(bundleDir, 'dist'), join(bundleDir, 'src'), { recursive: true });

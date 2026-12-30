@@ -89,7 +89,7 @@ jobs:
         env:
           # release.mjs 往这里推 release 分支；用 GITHUB_TOKEN（仓库 Settings → Actions → Workflow permissions 需为读写）
           RELEASE_REMOTE_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
-        run: node scripts/release.mjs --out-dir "$RUNNER_TEMP/maestro"
+        run: node scripts/release.mjs --auto-version --out-dir "$RUNNER_TEMP/maestro"
       - name: Create version tag and GitHub Release from the same archive
         if: steps.package.outputs.published == 'true'
         env:

@@ -13,7 +13,7 @@
  * @module gateway/updater
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync } from 'node:fs';
 import { cp, link, lstat, mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
@@ -218,6 +218,15 @@ export function getLocalVersionInfo(appDir = ROOT_DIR) {
 
   const hasGit = existsSync(join(appDir, '.git'));
   const installMode = hasGit && !existsSync(metaPath) ? 'git' : 'tarball';
+  // Only an exact stable tag identifies this checkout. Never inherit an ancestor's version.
+  if (installMode === 'git') {
+    try {
+      const tags = execFileSync('git', ['tag', '--points-at', 'HEAD', '--sort=-version:refname', '--list', 'v*'],
+        { cwd: appDir, encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] });
+      const tag = tags.split('\n').find(t => /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(t));
+      if (tag) version = tag.slice(1);
+    } catch { /* Git unavailable or no commit yet. Keep the package version. */ }
+  }
   const buildId = commit ? `${version}+${commit}` : version;
 
   return {
@@ -327,7 +336,9 @@ export async function checkForUpdate(options: any = {}) {
     const allKnownRemoteShas = new Set([latestSha256, artifactSha, ...targetShas].filter(Boolean));
 
     let hasUpdate = false;
-    if (latestVersion && latestVersion !== local.version) {
+    // A checkout can reach the published commit before its tag is available locally.
+    const sameGitCommit = local.installMode === 'git' && local.commit && local.commit === latestCommit;
+    if (!sameGitCommit && latestVersion && latestVersion !== local.version) {
       hasUpdate = true;
     } else if (local.commit && latestCommit && latestCommit !== local.commit) {
       hasUpdate = true;
